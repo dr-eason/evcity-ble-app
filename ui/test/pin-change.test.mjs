@@ -8,7 +8,7 @@
  * 四、13 种语言的新文案都齐。 */
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deriveSuperPin, isDefaultSuperPin } from "../src/super-pass.js";
@@ -354,11 +354,30 @@ test("密码页、改密码页、键盘组件：没有 input / textarea / select
   assert.match(padTemplate, /<div class="pinpad" dir="ltr">/);
 });
 
-test("M01 的页面没有动：它还是自己的密码输入框，不用 AC06 的键盘", () => {
+test("M01 的密码页也用 AC06 的键盘（复用 ../PinPad.vue、../pin-pad.js），仍是点「连接」核对、保存密码仍是 checkbox（t460u）", () => {
   const m01 = read("APP/ui/src/m01/M01App.vue");
-  assert.match(m01, /<input v-model="gateInput" class="field" type="password" inputmode="numeric" maxlength="6"/);
-  assert.ok(!m01.includes("PinPad") && !m01.includes("pin-pad") && !m01.includes("PINSET") && !m01.includes("SUPERSET"));
-  /* AC06 的键盘处理在 M01 模块开着的时候不管事。 */
+  const gate = m01.match(/<section v-else-if="page === 'gate'" class="body">[\s\S]*?<\/section>/)[0];
+  /* 复用，不复制：从上一级引入，m01 目录里没有自己的键盘。 */
+  assert.match(m01, /import PinPad from "\.\.\/PinPad\.vue";/);
+  assert.match(m01, /import \{ keyFromEvent, pinEdit \} from "\.\.\/pin-pad\.js";/);
+  assert.ok(!existsSync(resolve(root, "APP/ui/src/m01/PinPad.vue")) && !existsSync(resolve(root, "APP/ui/src/m01/pin-pad.js")));
+  assert.match(gate, /<PinPad :value="gateInput" :clear-label="t\('清空'\)" :back-label="t\('退格'\)"\s+:cells-label="t\('已输入 \{n\} 位，共 6 位', \{ n: gateInput\.length \}\)" @key="gatePadKey" \/>/);
+  /* 没有密码输入框（系统键盘不弹），只剩「保存密码」的 checkbox。 */
+  assert.deepEqual([...gate.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]), ['<input v-model="gateSave" type="checkbox">']);
+  assert.ok(!gate.includes("textarea") && !gate.includes('type="password"'));
+  assert.match(gate, /<p class="note">\{\{ gateNoteShown \}\}<\/p>/);
+  assert.match(gate, /@click="submitGate">\{\{ gateLockLeft > 0 \? t\('已锁定（\{s\} 秒）', \{ s: gateLockLeft \}\) : t\('连接'\) \}\}/);
+  /* 键盘只改输入，满 6 位不自动提交；外接键盘回车才等于点「连接」。 */
+  const padFn = m01.match(/function gatePadKey\(key\) \{[\s\S]*?\n\}/)[0];
+  assert.ok(padFn.includes("pinEdit(gateInput.value, key)") && !padFn.includes("submitGate"));
+  const keyFn = m01.match(/function onPinKeydown\(event\) \{[\s\S]*?\n\}/)[0];
+  assert.match(keyFn, /if \(page\.value !== "gate" \|\| typingTarget\(event\.target\)\) return;/);
+  assert.match(keyFn, /if \(key === "enter"\) submitGate\(\);/);
+  assert.match(m01, /document\.addEventListener\("keydown", onPinKeydown\);/);
+  assert.match(m01, /document\.removeEventListener\("keydown", onPinKeydown\);/);
+  /* 这一轮不做 M01 的改密码页。 */
+  assert.ok(!m01.includes("PINSET") && !m01.includes("SUPERSET") && !m01.includes("SUPERGET"));
+  /* AC06 的键盘处理在 M01 模块开着的时候不管事，两边不会同时处理一次按键。 */
   assert.match(script, /function onPinKeydown\(event\) \{\n\s+if \(mod\.value === "m01"\) return;/);
 });
 

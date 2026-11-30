@@ -37,19 +37,26 @@ async function loadShell() {
   const cloudFile = resolve(dir, "CloudFw.mjs");
   writeFileSync(cloudFile, compileOne(resolve(SRC, "CloudFw.vue"), dir, (code) => code
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  /* 数字键盘是真的组件（密码页、改密码页的测试要点它的键），和 App.vue 一样编出来；
+   * M01 的密码页（t460u）也用它，所以要在 M01App 之前编好。 */
+  const padFile = resolve(dir, "PinPad.mjs");
+  writeFileSync(padFile, compileOne(resolve(SRC, "PinPad.vue"), dir, (code) => code
+    .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   const m01File = resolve(dir, "M01App.mjs");
   writeFileSync(m01File, compileOne(resolve(SRC, "m01/M01App.vue"), dir, (code) => code
     .replace(/from "\.\.\/PrivacyPolicy\.vue"/g, "from " + url(stub))
     .replace(/from "\.\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
+    .replace(/from "\.\.\/PinPad\.vue"/g, "from " + url(padFile))
     .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, "m01", f)))));
-  /* 数字键盘是真的组件（密码页、改密码页的测试要点它的键），和 App.vue 一样编出来。 */
-  const padFile = resolve(dir, "PinPad.mjs");
-  writeFileSync(padFile, compileOne(resolve(SRC, "PinPad.vue"), dir, (code) => code
-    .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   /* App 更新的轻提示和弹窗（UpdateDialog.vue）：也是真的组件。假的 window.EVC 没有 updCheck，所以什么都不做。 */
   const updFile = resolve(dir, "UpdateDialog.mjs");
   writeFileSync(updFile, compileOne(resolve(SRC, "UpdateDialog.vue"), dir, (code) => code
+    .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  /* 联网充电桩的页面（IotPile.vue，AC-69）：也是真的组件。假的 window.EVC 没有 iotPost，页面写要升级 App。 */
+  const iotFile = resolve(dir, "IotPile.mjs");
+  writeFileSync(iotFile, compileOne(resolve(SRC, "IotPile.vue"), dir, (code) => code
+    .replace(/from "\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   const appFile = resolve(dir, "App.mjs");
   writeFileSync(appFile, compileOne(resolve(SRC, "App.vue"), dir, (code) => code
@@ -57,6 +64,7 @@ async function loadShell() {
     .replace(/from "\.\/PinPad\.vue"/g, "from " + url(padFile))
     .replace(/from "\.\/UpdateDialog\.vue"/g, "from " + url(updFile))
     .replace(/from "\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
+    .replace(/from "\.\/IotPile\.vue"/g, "from " + url(iotFile))
     .replace(/from "\.\/m01\/M01App\.vue"/g, "from " + url(m01File))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   compiled = (await import(pathToFileURL(appFile).href)).default;
@@ -144,9 +152,12 @@ export async function mountShell(opts = {}) {
     setItem: (k, v) => { store.set(k, String(v)); },
     removeItem: (k) => { store.delete(k); },
   };
+  /* document 上挂的监听记下来，测试可以用 app.fire("keydown", {...}) 模拟外接键盘（t460u）。 */
+  const listeners = {};
   globalThis.document = {
     documentElement: { lang: "", dir: "", setAttribute() {} },
-    addEventListener() {}, removeEventListener() {},
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter((f) => f !== fn); },
   };
   Object.defineProperty(globalThis, "navigator", { value: { language: "zh-CN" }, configurable: true });
   globalThis.window = globalThis;
@@ -184,7 +195,8 @@ export async function mountShell(opts = {}) {
     },
     text: () => textOf(root),
     buttons: (pred) => find((n) => n.tag === "button" && (!pred || pred(n))),
-    inputs: () => find((n) => n.tag === "input"),
+    /* 输入框，连同多行框（OCPP 地址是 textarea，t439u）。 */
+    inputs: () => find((n) => n.tag === "input" || n.tag === "textarea"),
     click(match) {
       const hit = find((n) => n.tag === "button" &&
         (typeof match === "function" ? match(n) : textOf(n).includes(match)));
@@ -195,6 +207,8 @@ export async function mountShell(opts = {}) {
       return hit[0];
     },
     byClass: (cls) => find((n) => classOf(n).split(/\s+/).includes(cls)),
+    fire(type, event) { (listeners[type] || []).slice().forEach((fn) => fn(event)); },
+    listening: (type) => (listeners[type] || []).length,
   };
   return current;
 }

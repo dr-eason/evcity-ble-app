@@ -21,7 +21,7 @@
  * 解析时补不补零一样：3.1.0 = 3.01.00，3.01 = 3.01.00。不手改：来源是仓库根的 VERSION，
  * tools/version/set_version.py 改，check_version.py 和测试会核对。M01 自己的版本号到 1.3.6 为止，
  * 所以能力表里的 since 都是 1.x，3.x 的固件比它们都新；现场 1.3.x 的桩连这个 App 都提示"固件比 App 旧"。 */
-export const APP_VERSION = "3.04";
+export const APP_VERSION = "3.05";
 
 /* ACK SYS 第 11 个字段（能力位）从这一版固件起有。更早的（含 1.3.3）只能按版本号查能力表。 */
 export const CAPS_FIELD_SINCE = "1.3.4";
@@ -78,6 +78,14 @@ export const CAPS = [
   /* AP <信号>⇥<热点名十六进制>：名字带行首、控制字符的热点。
    * 没有时：老固件只发原样的 AP 行，解析两种都认，不用分支。 */
   { key: "apHex", bit: 12, since: "1.3.2" },
+  /* WIPGET / WIPSET：WiFi 的 IP 设置（自动获取 DHCP / 手动静态 IP）。
+   * 没有时：WiFi 页的 IP 设置只写固件不支持，不发命令；联网照旧按 DHCP。 */
+  { key: "wifiIp", bit: 13, since: "3.05.00" },
+  /* OCPPMODEGET / OCPPMODESET：OCPP 默认系统 / 自定义平台（ocpp-mode.js，规则和 AC06 一样）。
+   * 没有时：OCPP 页不发这两条，照旧只有地址框，写一句固件不支持；一键配置跳过“OCPP服务器类型”。
+   * 固件 3.05.01 起才有；3.x 的固件都报能力位，since 只给没有能力位的老固件用，又不能晚于 App 版本，
+   * 所以写 3.05.00（3.05.00 的测试固件报的是 3FFF，没有这一位，照位走）。 */
+  { key: "ocppMode", bit: 14, since: "3.05.00" },
 ];
 
 const CAP_BY_KEY = Object.fromEntries(CAPS.map((cap) => [cap.key, cap]));

@@ -1,7 +1,9 @@
 <template>
   <!-- 固件升级页的「云端固件」：AC06 和 M01 两个页面共用。默认插槽放页面原有的「选择固件文件」按钮，
        两个按钮并排。点「云端固件」→ 选版本 → 选 .bin → 确认 → 下载 → 校验，成功后
-       emit("loaded", { name, bytes })，后面的升级流程还是页面原来的那一套。规则在 cloud-fw.js。 -->
+       emit("loaded", { name, bytes })，后面的升级流程还是页面原来的那一套。规则在 cloud-fw.js。
+       url-only（AC-71，联网桩经 OCPP 远程升级）：确认后不下载，emit("picked", { name, url, version, crc, size })，
+       url 是升级服务器上这个文件的完整 HTTP 地址，由桩自己去下载。 -->
   <div class="cloud-fw">
     <div class="cloud-row">
       <slot></slot>
@@ -74,8 +76,10 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   /* 页面的翻译函数 t(中文, vars)。 */
   t: { type: Function, required: true },
+  /* AC-71：只要地址，不下载（联网桩经 OCPP 远程升级）。 */
+  urlOnly: { type: Boolean, default: false },
 });
-const emit = defineEmits(["loaded"]);
+const emit = defineEmits(["loaded", "picked"]);
 
 /* "" 收起 | loading | versions | files | confirm | downloading | error */
 const stage = ref("");
@@ -165,6 +169,13 @@ function pickFile(item) {
 async function download() {
   const item = file.value;
   if (!item || props.disabled) return;
+  if (props.urlOnly) {
+    /* 地址由 cloudUrl 拼（和下载用的同一个），交给页面去发 UpdateFirmware。 */
+    again = null;
+    stage.value = "";
+    emit("picked", { name: item.name, url: cloudUrl(item.href), version: item.version || "", crc: item.crc || "", size: item.size || "" });
+    return;
+  }
   pct.value = 0;
   stage.value = "downloading";
   const result = await run(cloudUrl(item.href), "bin", (done, total) => { pct.value = percent(done, total); });

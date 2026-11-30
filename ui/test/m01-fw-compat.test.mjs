@@ -50,6 +50,10 @@ function camelToMacro(key) {
   return "BLE_CAP_" + key.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase();
 }
 const ALL_BITS = CAPS.reduce((mask, cap) => mask | (1 << cap.bit), 0).toString(16).toUpperCase();
+/* 3.x 以前（M01 自己的 1.x 版本号）登记的能力，和 3.x 起登记的（since 是三段的 3.xx.xx，
+ * 例如 3.05.00 的 wifiIp）。3.x 的固件都报能力位，所以 3.x 的能力只看位。 */
+const LEGACY_CAPS = CAPS.filter((cap) => compareVersion(cap.since, "3.0.0") < 0);
+const NEW_CAPS = CAPS.filter((cap) => compareVersion(cap.since, "3.0.0") >= 0);
 
 /* ------------------------------------------------------------------ 一、解析和登记 */
 
@@ -125,8 +129,13 @@ test("协议文档 4.3 的 ACK SYS 样例：老的没有能力位，1.3.4 的带
   for (const got of withCaps) {
     const st = fwState(got.fw, got.caps);
     assert.ok(st.known && st.bits !== null);
-    for (const cap of CAPS) assert.equal(supports(st, cap.key), true, cap.key);
+    /* 每一项照能力位：1.3.4 的 1FFF 没有 3.05.00 的 wifiIp（bit 13）。 */
+    for (const cap of CAPS) {
+      assert.equal(supports(st, cap.key), ((parseInt(got.caps, 16) >>> cap.bit) & 1) === 1, got.fw + " " + cap.key);
+    }
   }
+  /* 至少有一个样例是这一版固件的、能力位齐全。 */
+  assert.ok(withCaps.some((got) => got.caps === ALL_BITS), "协议文档里没有能力位齐全（" + ALL_BITS + "）的 ACK SYS 样例");
 });
 
 
@@ -187,13 +196,21 @@ test("版本号从 1.3.x 跳到 3.x：能力照旧；前两段比 App 旧的一�
   assert.ok(compareVersion(APP_VERSION, "3.1.0") >= 0, "App 的版本是统一后的 3.x");
   assert.ok(compareVersion(FW_NOW, "3.1.0") >= 0, "M01 固件的版本是统一后的 3.x");
   /* 3.x 的固件：报了能力位照能力位；没报（不该发生）按版本号，比表里所有的 since 都新，全有。 */
-  for (const cap of CAPS) {
+  for (const cap of LEGACY_CAPS) {
     assert.ok(compareVersion(cap.since, "3.0.0") < 0, cap.key + " 的 since 是 M01 自己的 1.x 版本号");
     for (const fw of ["3.1.0", "3.01.00", "3.01.02"]) {
       assert.equal(supports(stateOf(fw), cap.key), true, cap.key);
       assert.equal(supports(stateOf(fw, ALL_BITS), cap.key), true, cap.key);
       assert.equal(supports(stateOf(fw, "0"), cap.key), false, cap.key + "：能力位说没有就是没有");
     }
+  }
+  /* 3.x 起登记的能力：since 写三段的版本号；报了位照位，没报（不该发生）按版本号。 */
+  for (const cap of NEW_CAPS) {
+    assert.match(cap.since, /^3\.\d{2}\.\d{2}$/, cap.key + " 的 since 写三段补零的版本号");
+    assert.equal(supports(stateOf("3.01.00"), cap.key), compareVersion("3.01.00", cap.since) >= 0, cap.key);
+    assert.equal(supports(stateOf(cap.since), cap.key), true, cap.key);
+    assert.equal(supports(stateOf("3.01.00", ALL_BITS), cap.key), true, cap.key);
+    assert.equal(supports(stateOf(cap.since, "0"), cap.key), false, cap.key);
   }
   /* 同版：没有提示。 */
   assert.equal(compatNotice(stateOf("3.01.00", ALL_BITS), "3.01.00"), null);
@@ -214,7 +231,8 @@ test("版本号从 1.3.x 跳到 3.x：能力照旧；前两段比 App 旧的一�
   /* 1.3.2 / 1.3.3 没有能力位，按版本号功能全有：也是 older、也提示。 */
   for (const fw of ["1.3.2", "1.3.3"]) {
     const state = stateOf(fw);
-    for (const cap of CAPS) assert.equal(supports(state, cap.key), true, fw + " " + cap.key);
+    for (const cap of LEGACY_CAPS) assert.equal(supports(state, cap.key), true, fw + " " + cap.key);
+    for (const cap of NEW_CAPS) assert.equal(supports(state, cap.key), false, fw + " " + cap.key);
     assert.equal(fwRelation(state, "3.01"), "older", fw);
     assert.deepEqual(compatNotice(state, "3.01"), olderNotice(fw, "3.01"), fw);
   }

@@ -18,7 +18,7 @@
 
     <section v-if="page === 'link'" class="body">
       <div class="card device kind-card">
-        <span><strong>{{ linkName || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
+        <span><strong>{{ linkShown || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
         <em class="ver">{{ linkAddr }}</em>
       </div>
       <div class="wait">
@@ -31,7 +31,7 @@
     <section v-else-if="page === 'charge'" class="body">
       <div class="station">
         <div class="station-head">
-          <strong>{{ linkName || 'M01' }}</strong>
+          <strong>{{ linkShown || 'M01' }}</strong>
           <span class="fault" :class="{ on: faultText }">{{ faultText || t('无故障') }}</span>
         </div>
         <div class="station-grid">
@@ -224,6 +224,10 @@
       </div>
       <p class="group-title">{{ t('关于') }}</p>
       <div class="group">
+        <button class="card device" @click="openRename">
+          <span><strong>{{ t('设备名称') }}</strong><small>{{ t('只在这台手机上显示，不改充电桩') }}</small></span>
+          <em class="alias-name" dir="ltr">{{ linkShown || '›' }}</em>
+        </button>
         <button class="card device" @click="openAuthInfo">
           <span><strong>{{ t('管理员密码') }}</strong><small>{{ t('连接时核对 6 位管理员密码') }}</small></span>
           <em>{{ gateRemembered ? t('已记住') : t('未记住') }}</em>
@@ -238,6 +242,17 @@
         </div>
       </div>
       <button class="text alone" @click="disconnect">{{ t('断开蓝牙') }}</button>
+    </section>
+
+    <section v-else-if="page === 'rename'" class="body">
+      <!-- AC-70：蓝牙设备的别名，只存在这台手机上（../device-alias.js），和 AC06 共用一份，不发命令。 -->
+      <p class="label">{{ t('设备名称') }}</p>
+      <input v-model="renameInput" class="field" :maxlength="ALIAS_MAX" autocomplete="off" spellcheck="false"
+             :placeholder="linkName || linkAddr" @keydown.enter="saveRename">
+      <p class="note">{{ t('蓝牙广播名：{name}', { name: linkName || linkAddr }) }}</p>
+      <p class="note">{{ t('只在这台手机上显示，不改充电桩。最长 24 个字，留空保存就恢复成蓝牙广播名') }}</p>
+      <button class="go save" :class="saveCls('rename')" :disabled="saveOff('rename')" @click="saveRename">{{ saveLbl('rename') }}</button>
+      <p v-if="saveWhy('rename')" class="save-why" :class="saveTone('rename')">{{ saveWhy('rename') }}</p>
     </section>
 
     <section v-else-if="page === 'authinfo'" class="body">
@@ -308,11 +323,15 @@
 
     <section v-else-if="page === 'gate'" class="body">
       <div class="card device kind-card">
-        <span><strong>{{ linkName || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
+        <span><strong>{{ linkShown || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
         <em class="ver">{{ linkAddr }}</em>
       </div>
       <p class="note">{{ t('连接这台充电桩需要 6 位管理员密码。通过一次后，这台手机会记住，下次连接自动核对。') }}</p>
-      <input v-model="gateInput" class="field" type="password" inputmode="numeric" maxlength="6" :placeholder="t('6 位数字')">
+      <!-- t460u：6 位数字不用系统输入法，和 AC06 一样用自己画的键盘（../PinPad.vue、../pin-pad.js），这一页没有
+           密码输入框，系统键盘不会弹出；外接键盘的数字、退格、回车也能用（onPinKeydown）。M01 仍是点「连接」才核对，
+           「保存密码」仍是 checkbox。 -->
+      <PinPad :value="gateInput" :clear-label="t('清空')" :back-label="t('退格')"
+              :cells-label="t('已输入 {n} 位，共 6 位', { n: gateInput.length })" @key="gatePadKey" />
       <label class="row">
         <span>
           <strong>{{ t('保存密码') }}</strong>
@@ -438,6 +457,27 @@
         <em>{{ ap.rssi }}</em>
       </button>
       <button class="go" @click="scanWifi">{{ t('搜索热点') }}</button>
+      <!-- 3.05：WiFi 的 IP 设置（../wifi-ip.js）。能力位 wifiIp 没有（老固件）：只写一句固件还没有这项设置。 -->
+      <p class="label">{{ t('IP 设置') }}</p>
+      <p v-if="wipState === 'reading'" class="note">{{ t('正在读取 IP 设置') }}</p>
+      <p v-else-if="wipState === 'silent'" class="note">{{ t('这台充电桩的固件还没有 IP 设置，升级固件后可以设置') }}</p>
+      <template v-else-if="wipState === 'ok'">
+        <div class="pair">
+          <button :class="{ go: wipForm.mode === 'dhcp' }" :disabled="saveOff('wip')" @click="setWipMode('dhcp')">{{ t('自动获取（DHCP）') }}</button>
+          <button :class="{ go: wipForm.mode === 'static' }" :disabled="saveOff('wip')" @click="setWipMode('static')">{{ t('手动设置') }}</button>
+        </div>
+        <!-- t439u：说明紧跟在两个选项下面（和 OCPP 页一样）；手动的四格是一张两列表，标签列宽 = 最长的标签。 -->
+        <p class="note">{{ t('默认自动获取。只用于 WiFi 联网，断电后仍然有效。保存后充电桩会按新设置重新连接 WiFi') }}</p>
+        <div v-if="wipForm.mode === 'static'" class="wip-grid">
+          <label v-for="key in WIFI_IP_FIELDS" :key="key" class="wip-row">
+            <span>{{ t(WIFI_IP_LABELS[key]) }}</span>
+            <input v-model.trim="wipForm[key]" class="field" :class="{ bad: wipBad === key }" inputmode="decimal" maxlength="15"
+                   autocomplete="off" spellcheck="false" dir="ltr" placeholder="0.0.0.0" @input="wipBad = ''">
+          </label>
+        </div>
+        <button class="go save" :class="saveCls('wip')" :disabled="saveOff('wip')" @click="saveWip">{{ saveLbl('wip', t('保存 IP 设置')) }}</button>
+        <p v-if="saveWhy('wip')" class="save-why" :class="saveTone('wip')">{{ saveWhy('wip') }}</p>
+      </template>
     </section>
 
     <section v-else-if="page === 'pass'" class="body">
@@ -461,11 +501,30 @@
         </span>
         <input type="checkbox" :checked="ocppOn" @change="setOcppOn($event.target.checked, $event.target)">
       </label>
-      <p class="label">{{ t('OCPP 地址') }}</p>
-      <input v-model="ocppUrl" class="field" :placeholder="t('ws(s)://主机/路径')">
-      <p class="note">{{ t(ocppNote) }}</p>
-      <button class="go save" :class="saveCls('ocpp')" :disabled="saveOff('ocpp')" @click="saveOcpp">{{ saveLbl('ocpp') }}</button>
-      <p v-if="saveWhy('ocpp')" class="save-why" :class="saveTone('ocpp')">{{ saveWhy('ocpp') }}</p>
+      <!-- 3.05：默认系统 / 自定义平台（../ocpp-mode.js）。固件没有 ocppMode 能力：写一句还没有这项选择，
+           地址框照旧。默认系统不显示地址框，也不显示默认地址。 -->
+      <p class="label">{{ t('OCPP 服务器') }}</p>
+      <p v-if="ocppView.reading" class="note">{{ t('正在读取 OCPP 服务器类型') }}</p>
+      <template v-if="ocppView.showMode">
+        <div class="pair">
+          <button :class="{ go: ocppMode === OCPP_MODE_DEFAULT }" :disabled="ocppModeBusy" @click="pickOcppMode(OCPP_MODE_DEFAULT)">{{ t('默认系统') }}</button>
+          <button :class="{ go: ocppMode === OCPP_MODE_CUSTOM }" :disabled="ocppModeBusy" @click="pickOcppMode(OCPP_MODE_CUSTOM)">{{ t('自定义平台') }}</button>
+        </div>
+        <p class="note">{{ t(ocppMode === OCPP_MODE_CUSTOM ? '自定义平台：充电桩连接下面填写的地址' : '默认系统：充电桩自动连接默认平台，不用填写地址') }}</p>
+        <p v-if="ocppModeNote" class="note">{{ t(ocppModeNote) }}</p>
+      </template>
+      <p v-if="ocppView.oldFw" class="note">{{ t('这台充电桩的固件还没有默认系统 / 自定义平台的选择，升级固件后可以选择') }}</p>
+      <template v-if="ocppView.showUrl">
+        <p class="label">{{ t('OCPP 地址') }}</p>
+        <!-- t439u：长地址要整条看得见：多行框，按 “/” 或任意处换行、随内容变高；回车和粘贴进来的换行都去掉。 -->
+        <textarea v-model="ocppUrl" class="field url-field" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false"
+                  :placeholder="t('ws(s)://主机/路径')" @keydown.enter.prevent></textarea>
+      </template>
+      <p v-if="ocppNoteShown" class="note">{{ t(ocppNoteShown) }}</p>
+      <template v-if="ocppView.showUrl">
+        <button class="go save" :class="saveCls('ocpp')" :disabled="saveOff('ocpp')" @click="saveOcpp">{{ saveLbl('ocpp') }}</button>
+        <p v-if="saveWhy('ocpp')" class="save-why" :class="saveTone('ocpp')">{{ saveWhy('ocpp') }}</p>
+      </template>
     </section>
 
     <section v-else-if="page === 'cfg'" class="body">
@@ -641,6 +700,8 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { SAVE_IDLE, SAVE_SILENT, SAVE_TEXT, createSaveBtns, saveClass, saveLabel, saveLocked } from "./save-btn.js";
 import PrivacyPolicy from "../PrivacyPolicy.vue";
+import PinPad from "../PinPad.vue";
+import { keyFromEvent, pinEdit } from "../pin-pad.js";
 import CloudFw from "../CloudFw.vue";
 import { languages } from "../i18n.js";
 import { firmwareTypeError } from "../ota-guard.js";
@@ -654,6 +715,12 @@ import { applyPushPorts, applyPushPortsX, applySnapPages, createSnapPoller, empt
 import { OTA_CHUNK, otaWindowFor, parseDataAck, sendOtaChunks } from "./ota-window.js";
 import { wifiStatusText } from "./wifi-rssi.js";
 import { NET_OFF_NOTE, SCAN_LIMIT_MS, createWifiScan, netSwitchOff, parseApLine, refusedNote } from "./wifi-setup.js";
+import { WIFI_IP_FIELDS, WIFI_IP_LABELS, blankWifiIp, parseWipLine, readWifiIp, saveWifiIp } from "../wifi-ip.js";
+import { ALIAS_MAX, aliasOf, displayName, loadAliases, setAlias } from "../device-alias.js";
+import {
+  OCPP_MODE_CUSTOM, OCPP_MODE_DEFAULT, ocppPageView, ocppSaveCommands, ocppSwitchCommand, parseOcppModeLine,
+  readOcppMode, saveOcppMode,
+} from "../ocpp-mode.js";
 import { modverLabel, modverShort, parseModver, readModver } from "./modver.js";
 import { advRows, parseAdv, readAdv } from "./adv-diag.js";
 import { LTE_PROTOS, apnCommand, apnError, lteCellText, lteExclusive, lteHomeText, lteRegLabel, lteSetCommand, lteSignalText, lteSimLabel, lteStateLabel, parseApn, parseLteAck, parseLteBrief, parseLteCell, parseLteStat, parseLteSwitch, pollLteStat, readApn, readLte, rereadSwitches, sendLteSet } from "./lte.js";
@@ -701,6 +768,31 @@ const page = ref("link");
 const note = ref("正在连接");
 const noteVars = ref(null);
 const linkName = ref("");
+/* ---- 蓝牙设备的别名（AC-70，../device-alias.js，和 AC06 共用一份）。linkName 仍是真实广播名
+ * （超级密码等都用它），界面上显示 linkShown。 ---- */
+const aliases = ref({});
+const renameInput = ref("");
+function aliasStore() {
+  try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; }
+}
+const linkShown = computed(() => displayName(aliases.value, { name: linkName.value, addr: linkAddr.value }).name);
+function openRename() {
+  aliases.value = loadAliases(aliasStore());
+  renameInput.value = aliasOf(aliases.value, linkAddr.value);
+  page.value = "rename";
+}
+/* 只存在手机上，不发命令：马上就知道成没成，结果写在按钮上，留在这一页。 */
+function saveRename() {
+  if (!saveBtns.begin("rename")) return;
+  const got = setAlias(aliasStore(), aliases.value, linkAddr.value, renameInput.value);
+  if (got.error) {
+    saveBtns.fail("rename", "没有保存", got.error);
+    return;
+  }
+  aliases.value = got.map;
+  renameInput.value = aliasOf(got.map, linkAddr.value);
+  saveBtns.ok("rename");
+}
 const ocppText = ref("OCPP 未连接");
 const ocppKind = ref("off");
 const fw = ref("—");
@@ -783,6 +875,10 @@ const wifiNote = ref("");
 const picked = ref("");
 const password = ref("");
 const ocppUrl = ref("");
+/* OCPP 地址框（textarea，t439u）：地址里不能有换行，粘贴进来的换行当场去掉（回车在模板里已经拦了）。 */
+watch(ocppUrl, (text) => {
+  if (/[\r\n]/.test(text)) ocppUrl.value = text.replace(/[\r\n]+/g, "");
+});
 const ocppNote = ref("");
 const cfgNote = ref("");
 const cfg = reactive({ over: String(DEFAULT_OVER_V), under: String(DEFAULT_UNDER_V) });
@@ -882,6 +978,7 @@ const pageTitle = computed(() => {
   if (page.value === "lte") return "4G 设置";
   if (page.value === "pass") return "填写密码";
   if (page.value === "ocpp") return "OCPP 服务器";
+  if (page.value === "rename") return "设备名称";
   if (page.value === "cfg") return "保护设置";
   if (page.value === "telemetry") return "遥测";
   if (page.value === "ocfw") return "OCPP上报版本号";
@@ -1015,6 +1112,7 @@ onMounted(() => {
 function connect(item, opts) {
   linkAddr.value = item.addr || "";
   linkName.value = item.name || "";
+  aliases.value = loadAliases(aliasStore());
   resetGateSession();
   stopGateLock();
   gateState.value = "need";
@@ -1340,6 +1438,7 @@ function onFocusOut() { typing.value = false; }
 onMounted(() => {
   document.addEventListener("focusin", onFocusIn);
   document.addEventListener("focusout", onFocusOut);
+  document.addEventListener("keydown", onPinKeydown);
 });
 /* 外壳换模块（或断开）时把这个组件卸掉：每秒一拍、OTA 续期都停下，之后不再往蓝牙发任何东西
  * （等着的那几条命令的后续也不发）。不然换到 AC06 以后，这里还会对那条连接问 SNAPGET。 */
@@ -1355,6 +1454,7 @@ onBeforeUnmount(() => {
   profileRunId++;
   document.removeEventListener("focusin", onFocusIn);
   document.removeEventListener("focusout", onFocusOut);
+  document.removeEventListener("keydown", onPinKeydown);
   stopTimeSync();
   stopGateLock();
   stopClk();
@@ -1404,6 +1504,22 @@ const appVersion = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
  * （「V3.04 · 热更新 r0」）。这一行只显示，点了不检查更新。 */
 const h5RevText = h5RevLabel(h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0));
 const M01_MODULE_VERSION = APP_VERSION;
+/* 密码页的数字键盘（../PinPad.vue，t460u）：gateInput 还是那一串数字，只是不再由输入框来改。
+ * M01 原来就是点「连接」才核对，这里不像 AC06 那样满 6 位自动核对。 */
+function gatePadKey(key) {
+  if (page.value !== "gate") return;
+  gateInput.value = pinEdit(gateInput.value, key);
+}
+/* 外接键盘（蓝牙键盘、平板的实体键盘、桌面调试）：密码页上数字键、退格、Delete、回车照样能用。
+ * 按键从 document 上收，页面上没有输入框，不会因此调出系统键盘；焦点在别的输入框里时不管。 */
+function onPinKeydown(event) {
+  if (page.value !== "gate" || typingTarget(event.target)) return;
+  const key = keyFromEvent(event);
+  if (!key) return;
+  event.preventDefault();             /* 焦点停在键盘的某个按钮上时，回车不再“点”它一次 */
+  if (key === "enter") submitGate();
+  else gatePadKey(key);
+}
 function submitGate() {
   const pass = String(gateInput.value || "");
   if (gateLockLeft.value > 0) return;         /* 锁着：等倒计时走完 */
@@ -2130,7 +2246,7 @@ async function askLine(run, command, accept, tries) {
 }
 /* 下发完一项，马上把这一项读回来，和手机上存的那份比。 */
 async function verifySection(run, key, body) {
-  const plan = readPlan(key);
+  const plan = readPlan(key, can);
   const got = blankBody();
   if (!plan.list) return "这份配置里没有这一项";
   for (let i = 0; i < plan.list.length; i++) {
@@ -2179,7 +2295,7 @@ async function runProfileJob(mode, body, name) {
       profilePercent.value = Math.round(profileDone.value * 100 / SECTIONS.length);
       continue;
     }
-    const plan = mode === "read" ? readPlan(section.key) : writePlan(section.key, body, can);
+    const plan = mode === "read" ? readPlan(section.key, can) : writePlan(section.key, body, can);
     await pushProfileLog(mode === "read" ? "正在读取{name}" : "正在设置{name}", "run", { name: section.name });
     if (run !== profileRunId || page.value !== "profileRun") return;
     profilePercent.value = Math.round(i * 100 / SECTIONS.length);
@@ -2962,6 +3078,8 @@ function resetCharge() {
   resetClk();
   tzKnown.value = false;
   wifiSaved.value = "未配置热点";
+  resetWip();
+  resetOcppMode();
   telemetry.value = false;
   telemetryNote.value = "";
   telemetryHold.value = 0;
@@ -3000,11 +3118,71 @@ function openWifi() {
   wifiNote.value = netOff.value ? NET_OFF_NOTE : "这是充电桩里保存的热点。要换热点再点搜索";
   fetchLine("WIFISWGET", "WIFISW ");
   fetchLine("WCFGGET", "WCFG ");
+  readWip();
   if (!payKnown.value) {
     readPay().then(() => {
       if (page.value === "wifi" && netOff.value) wifiNote.value = NET_OFF_NOTE;
     });
   }
+}
+/* ---- WiFi 的 IP 设置（3.05，规则和命令在 ../wifi-ip.js）----
+ * 进 WiFi 页读一次 WIPGET；固件没有能力位 wifiIp（3.04 及更早）就不发，只写固件还没有这项设置。
+ * 选 DHCP / 手动，手动时填四个地址，点保存：App 先校验，不对就在按钮上写原因、不发；对了发
+ * WIPSET，再 WIPGET 读回来核对。拨码 1（联网开关）关着也能存，桩连网时才用上。 */
+const wipState = ref("idle");           /* idle / reading / ok / silent */
+const wipForm = reactive(blankWifiIp());
+const wipBad = ref("");                 /* 填错的那一格 */
+let wipRun = 0;
+function fillWip(cfg) {
+  Object.assign(wipForm, blankWifiIp(), cfg || {});
+  wipBad.value = "";
+}
+function resetWip() {
+  wipRun += 1;
+  wipState.value = "idle";
+  fillWip(null);
+}
+async function readWip() {
+  const token = ++wipRun;
+  const alive = () => token === wipRun && linkReady.value && page.value === "wifi";
+  if (!can("wifiIp")) {
+    wipState.value = "silent";
+    return;
+  }
+  wipState.value = "reading";
+  const result = await readWifiIp({ ask, alive });
+  if (token !== wipRun || result.state === "gone") return;
+  if (result.state === "ok") {
+    fillWip(result.cfg);
+    wipState.value = "ok";
+  } else {
+    wipState.value = "silent";
+  }
+}
+function setWipMode(mode) {
+  wipForm.mode = mode === "static" ? "static" : "dhcp";
+  wipBad.value = "";
+}
+async function saveWip() {
+  if (wipState.value !== "ok" || !saveBtns.begin("wip", 12000)) return;
+  const token = ++wipRun;
+  const alive = () => token === wipRun && linkReady.value && page.value === "wifi";
+  const result = await saveWifiIp({ ask, alive, cfg: { ...wipForm } });
+  if (token !== wipRun) return;
+  if (result.state === "gone") { saveBtns.reset("wip"); return; }
+  if (result.state === "invalid") {
+    wipBad.value = result.field;
+    saveBtns.fail("wip", "填错了", result.why);
+    return;
+  }
+  if (result.state === "ok") {
+    fillWip(result.cfg);
+    saveBtns.ok("wip", "已保存，断电后仍然有效");
+    return;
+  }
+  if (result.cfg) fillWip(result.cfg);
+  if (result.state === "silent") saveBtns.fail("wip", SAVE_SILENT, "充电桩没有应答，没有保存");
+  else saveBtns.fail("wip", "充电桩不接受", "充电桩没有收下这组设置，原来的设置没有改");
 }
 function scanWifi() {
   aps.value = [];
@@ -3110,8 +3288,72 @@ function openOcpp() {
   page.value = "ocpp";
   ocppUrl.value = "";
   ocppNote.value = "正在读取充电桩里的地址";
+  ocppModeNote.value = "";
   fetchLine("OCPPSWGET", "OCPPSW ");
   fetchLine("OCPPGET", "OCPP ");
+  readOcppModeNow();
+}
+/* ---- OCPP 默认系统 / 自定义平台（3.05，../ocpp-mode.js）----
+ * 固件有 ocppMode 能力才发 OCPPMODEGET / OCPPMODESET；没有时页面照旧只有地址框。开关和模式各管各的。 */
+const ocppModeState = ref("idle");      /* idle / reading / ok / silent */
+const ocppMode = ref("");
+const ocppModeBusy = ref(false);
+const ocppModeNote = ref("");
+let ocppModeRun = 0;
+const ocppView = computed(() => ocppPageView(ocppModeState.value, ocppMode.value));
+/* 默认系统时不说“还没有地址”（地址不用填）。 */
+const ocppNoteShown = computed(() => {
+  if (ocppView.value.showUrl) return ocppNote.value;
+  return /地址/.test(ocppNote.value) ? "" : ocppNote.value;
+});
+function resetOcppMode() {
+  ocppModeRun += 1;
+  ocppModeState.value = "idle";
+  ocppMode.value = "";
+  ocppModeBusy.value = false;
+  ocppModeNote.value = "";
+}
+async function readOcppModeNow() {
+  const token = ++ocppModeRun;
+  const alive = () => token === ocppModeRun && linkReady.value && page.value === "ocpp";
+  if (!can("ocppMode")) {
+    ocppModeState.value = "silent";
+    return;
+  }
+  ocppModeState.value = "reading";
+  const result = await readOcppMode({ ask, alive });
+  if (token !== ocppModeRun || result.state === "gone") return;
+  if (result.state === "ok") {
+    ocppMode.value = result.mode;
+    ocppModeState.value = "ok";
+  } else {
+    ocppModeState.value = "silent";
+  }
+}
+async function pickOcppMode(mode) {
+  if (ocppModeBusy.value || ocppModeState.value !== "ok" || mode === ocppMode.value) return;
+  const token = ++ocppModeRun;
+  const alive = () => token === ocppModeRun && linkReady.value && page.value === "ocpp";
+  ocppModeBusy.value = true;
+  ocppModeNote.value = "正在保存";
+  const result = await saveOcppMode({ ask, alive, mode });
+  if (token !== ocppModeRun) return;
+  ocppModeBusy.value = false;
+  if (result.state === "gone") { ocppModeNote.value = ""; return; }
+  if (result.state === "ok") {
+    ocppMode.value = result.mode;
+    if (result.mode === OCPP_MODE_CUSTOM) {
+      ocppModeNote.value = "已切换到自定义平台。断电后仍然有效";
+      ocppNote.value = "正在读取充电桩里的地址";
+      fetchLine("OCPPGET", "OCPP ");     /* 存着的自定义地址还在，读回来填进框里 */
+    }
+    else {
+      ocppModeNote.value = "已切换到默认系统。断电后仍然有效";
+    }
+    return;
+  }
+  if (result.mode) ocppMode.value = result.mode;
+  ocppModeNote.value = result.state === "silent" ? "充电桩没有应答，没有保存" : "充电桩没有收下这组设置，原来的设置没有改";
 }
 function openNetStop() {
   page.value = "netstop";
@@ -3150,7 +3392,7 @@ function setOcppOn(on, box) {
   ocppOn.value = on;
   ocppSwHold.value = Date.now() + 2500;
   ocppNote.value = on ? "正在打开 OCPP" : "正在关闭 OCPP";
-  sendSet("OCPPSWSET\t" + (on ? "1" : "0"), "ACK OCPPSWSET", () => {
+  sendSet(ocppSwitchCommand(on), "ACK OCPPSWSET", () => {      /* 只改开关：模式和地址不动 */
     ocppSwHold.value = 0;
     ocppNote.value = "充电桩没有应答，没有保存";
     fetchLine("OCPPSWGET", "OCPPSW ");
@@ -3168,7 +3410,9 @@ function saveOcpp() {
     saveBtns.fail("ocpp", "固件太旧", lackNote(fwInfo.value, "ocppWss", "wss"));
     return;
   }
-  sendSet("OCPPSET\t" + url, "ACK OCPPSET", () => { saveBtns.silent("ocpp"); });
+  /* 默认系统时地址框是藏着的，到不了这里；ocppSaveCommands 在默认系统时什么都不发。 */
+  ocppSaveCommands({ mode: ocppModeState.value === "ok" ? ocppMode.value : OCPP_MODE_CUSTOM, url })
+    .forEach((command) => sendSet(command, "ACK OCPPSET", () => { saveBtns.silent("ocpp"); }));
 }
 function openCfg() {
   page.value = "cfg";
@@ -3378,7 +3622,8 @@ function applyAck(line) {
     return;
   }
   if (name === "OCPPSET") {
-    /* 桩自己重新连接平台，不用重启：「保存成功」，下面一行说明。 */
+    /* 桩自己重新连接平台，不用重启：「保存成功」，下面一行说明。存了地址的桩是自定义平台。 */
+    if (ok && ocppModeState.value === "ok") ocppMode.value = OCPP_MODE_CUSTOM;
     if (ok) saveBtns.ok("ocpp", "已保存，正在重新连接");
     else saveBtns.fail("ocpp");
     return;
@@ -3792,9 +4037,15 @@ async function confirmUpgrade() {
     return;
   }
   let ended = false;
+  let refused = false;
   for (let attempt = 1; attempt <= 5; attempt++) {
     if (run !== otaRun) return;
     const line = await roundTrip("OTAEND", (text) => text.indexOf("ACK OTAEND ") === 0, 8000);
+    /* t443u：新固件收齐后按型号块认镜像，不是本型号的回 "ACK OTAEND FAIL MODEL"（文件完整，重发也没用）。 */
+    if (line && /\bMODEL\b/.test(line)) {
+      refused = true;
+      break;
+    }
     if (line && line.indexOf("OK") >= 0) {
       ended = true;
       break;
@@ -3808,7 +4059,7 @@ async function confirmUpgrade() {
     send("OTAABORT");
     stopOtaClock();
     otaPhase.value = "error";
-    otaNote.value = "传输文件错误，请靠近充电桩重试";
+    otaNote.value = refused ? "充电桩拒收：这个文件不是这种充电桩的固件，没有升级" : "传输文件错误，请靠近充电桩重试";
     return;
   }
   stopOtaClock();
@@ -3821,6 +4072,9 @@ function applyLine(line) {
   /* 在等这一行的那条命令先收下。consume 的（一键配置、固件升级的检查）到此为止；
    * 其余的照常往下走，界面跟着更新。 */
   if (queue.feed(line)) return;
+  /* 3.05 WiFi 的 IP 设置：没人等的 ACK WIP / ACK WIPSET 到此为止。 */
+  if (parseWipLine(line) !== null) return;
+  if (parseOcppModeLine(line) !== null) return;     /* 交给排队等着的那一条（../ocpp-mode.js） */
   if (parseTimeAck(line) !== null) return;
   if (parseLteAck(line) !== null) return;
   if (parseLteSwitch(line) !== null) {

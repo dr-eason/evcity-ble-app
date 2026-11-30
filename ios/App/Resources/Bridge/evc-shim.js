@@ -94,6 +94,11 @@
     cloudGet: function (id, url, kind) {
       post("cloudGet", [id == null ? "" : String(id), url == null ? "" : String(url), kind == null ? "" : String(kind)]);
     },
+    /* 联网充电桩（AC-69）：原生 POST 一段 JSON 到 IOT V2 接口，结果回
+     * window.__evcIot.done(id, status, bodyText, error)。只放行 IotRules.allowed 里的地址。不走 Mock。 */
+    iotPost: function (id, url, json) {
+      post("iotPost", [id == null ? "" : String(id), url == null ? "" : String(url), json == null ? "" : String(json)]);
+    },
     restart: function () {
       if (mockLink) {
         try { mockLink.call("shutdown", []); } catch (e) {}

@@ -90,6 +90,9 @@ public enum BridgeCall: Equatable {
     /// 云端固件（AC-33）：让原生 GET 一个地址。id 是页面自己编的，回调时原样带回；kind 是 "text" 或 "bin"。
     /// 地址合不合格在处理时用 CloudRules 查（不合格要回页面一个 "blocked"，所以这里不拦）。
     case cloudGet(id: String, url: String, kind: String)
+    /// 联网充电桩（AC-69）：让原生 POST 一段 JSON 到 IOT V2 接口。地址合不合格在处理时用 IotRules 查
+    /// （不合格回页面 "blocked"）。结果回 window.__evcIot.done(id, status, bodyText, error)。
+    case iotPost(id: String, url: String, json: String)
     /// 界面热更新（H5Update.swift、App 的 H5Updater.swift）：查有没有新的界面包。结果回 window.__evcH5.onCheck。
     case h5Check
     /// 下载、核对、解压、切换刚查到的那个包。文件名不合规矩的在解析时就丢掉。
@@ -174,6 +177,11 @@ public enum BridgeCall: Equatable {
                 return nil
             }
             return .cloudGet(id: id, url: url, kind: kind)
+        case "iotPost":
+            guard let id = text(0), let url = text(1), let json = text(2) else {
+                return nil
+            }
+            return .iotPost(id: id, url: url, json: json)
         case "h5Check":
             return .h5Check
         case "h5Download":
@@ -272,6 +280,50 @@ public enum CloudRules {
     public static func progScript(id: String, done: Int, total: Int) -> String {
         return "window.__evcCloud&&window.__evcCloud.prog&&window.__evcCloud.prog.apply(null,"
             + JSONText.encode([id, done, total] as [Any]) + ")"
+    }
+}
+
+/// 联网充电桩（AC-69）和远程升级（AC-71）的联网限制：只能 POST 到远程 OCPP 的 IOT V2 接口这一个地址（和
+/// ui/src/iot.js 的 IOT_API_ALLOWED、Android 的 MainActivity.IOT_ALLOWED 一致），免得这个桥变成任意联网接口。
+/// 明文 HTTP：Info.plist 的 ATS 给 ocpp.evcity.cc 开了例外。
+public enum IotRules {
+    public static let allowed = [
+        "http://ocpp.evcity.cc:8896/api",
+    ]
+    /// 请求体、响应体上限（字节）。
+    public static let maxRequest = 4096
+    public static let maxBytes = 256 * 1024
+    public static let connectTimeout: TimeInterval = 10
+    public static let readTimeout: TimeInterval = 15
+
+    /// 合格就返回可以直接请求的 URL，否则 nil。要求：和 allowed 里的某一个逐字相同，http、端口 8896、路径 /api，
+    /// 不带用户名、查询串、片段。
+    public static func url(_ text: String) -> URL? {
+        guard allowed.contains(text),
+              let parts = URLComponents(string: text),
+              parts.scheme == "http",
+              parts.host != nil,
+              parts.port == 8896,
+              parts.user == nil,
+              parts.password == nil,
+              parts.query == nil,
+              parts.fragment == nil,
+              parts.percentEncodedPath == "/api" else {
+            return nil
+        }
+        return parts.url
+    }
+
+    /// 请求体能不能发：非空、不超过 maxRequest 字节。
+    public static func bodyOk(_ json: String) -> Bool {
+        let size = json.utf8.count
+        return size > 0 && size <= maxRequest
+    }
+
+    /// 回页面的那一句 JavaScript。页面没注册 window.__evcIot（旧界面）时什么也不做。
+    public static func doneScript(id: String, status: Int, text: String, error: String) -> String {
+        return "window.__evcIot&&window.__evcIot.done&&window.__evcIot.done.apply(null,"
+            + JSONText.encode([id, status, text, error] as [Any]) + ")"
     }
 }
 

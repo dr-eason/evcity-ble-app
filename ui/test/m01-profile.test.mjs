@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { DEFAULT_OVER_V, DEFAULT_UNDER_V, SECTIONS, blankBody, hexToText, ocppUrlOk, profilePorts, profileWantsReboot, readPlan, sameSection, sectionSkip, voltageLimitError, writePlan } from "../src/m01/profile.js";
 import { hasKey, languages, translate } from "../src/m01/i18n.js";
 import { splitFrames } from "./helpers/m01-phone-layer.mjs";
+import { EXPORT_KIND, PROFILE_FORMAT, bodyOk, exportText, importText, makeProfile } from "../src/m01/profile-file.js";
+import { WIFI_IP_WHY, checkWifiIp } from "../src/wifi-ip.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFileSync(resolve(here, "..", path), "utf8");
@@ -25,7 +27,8 @@ const PLIM_MIN = 50;
 const PLIM_MAX = 2000;
 
 /* 假桩：M01 1.0.0，出厂状态。opts.flashFail：功率上限写不进用户页；opts.forget：这几条
- * 设置命令回 OK 但其实没存。 */
+ * 设置命令回 OK 但其实没存。opts.wip：3.05 的固件，有 WIPGET / WIPSET（能力位 wifiIp），
+ * 出厂是 DHCP；没有这一项时这两条命令一声不吭。pile.can 是这台桩报的能力。 */
 function makePile(opts) {
   const o = opts || {};
   const st = {
@@ -39,6 +42,10 @@ function makePile(opts) {
     payModel: 1, fullW: 10, dip: 0,
     /* 并充：mode 是这次运行的，saved 是保存的（重启后生效）。busy = 有端口在充。 */
     mode: 1, saved: 1, busy: false, reboots: 0,
+    /* WiFi 的 IP 设置（3.05，opts.wip）。 */
+    wip: { mode: "dhcp", ip: "", mask: "", gw: "", dns: "" },
+    /* OCPP 服务器类型（3.05，opts.ocppMode）：出厂是默认系统。 */
+    ocppMode: "default",
   };
   const sent = [];
   const portsOf = (mode) => Math.floor(10 / mode);
@@ -132,8 +139,8 @@ function makePile(opts) {
       case "WPASSGET": return ["ACK WPASSGET " + (st.pass ? toHex(st.pass) : "-")];
       case "OCPPSWGET": return ["OCPPSW " + (st.ocppOn ? 1 : 0)];
       case "OCPPSWSET": st.ocppOn = arg === "1"; return ["ACK OCPPSWSET OK"];
-      case "OCPPGET": return ["OCPP " + (st.url || "-")];
-      case "OCPPSET": st.url = arg; return ["ACK OCPPSET OK"];
+      case "OCPPGET": return ["OCPP " + ((o.ocppMode && st.ocppMode !== "custom") ? "-" : (st.url || "-"))];
+      case "OCPPSET": st.url = arg; st.ocppMode = "custom"; return ["ACK OCPPSET OK"];
       case "APNGET": return ["ACK APN " + st.apn.proto + "\t" + st.apn.apn + "\t" + st.apn.user + "\t" + st.apn.pass];
       case "APNSET": {
         const part = arg.split("\t");
@@ -175,11 +182,39 @@ function makePile(opts) {
         return lines;
       }
       case "REBOOT": reboot(); return ["ACK REBOOT OK"];
+      /* 3.05：和固件 wb2.c / wifi_ip.c 一样，不合法的回 FAIL、原来的不变。 */
+      case "WIPGET":
+        if (!o.wip) return [];
+        return [st.wip.mode === "static"
+          ? "ACK WIP STATIC " + [st.wip.ip, st.wip.mask, st.wip.gw, st.wip.dns].join(" ") : "ACK WIP DHCP"];
+      case "WIPSET": {
+        if (!o.wip) return [];
+        const part = arg.split("\t");
+        let cfg = null;
+        if (part.length === 1 && part[0] === "DHCP") cfg = { mode: "dhcp", ip: "", mask: "", gw: "", dns: "" };
+        else if (part.length === 5 && part[0] === "STATIC") {
+          cfg = { mode: "static", ip: part[1], mask: part[2], gw: part[3], dns: part[4] };
+        }
+        if (!cfg || checkWifiIp(cfg) || o.wipFail) return ["ACK WIPSET FAIL"];
+        if (!forget(name)) st.wip = cfg;
+        return ["ACK WIPSET OK"];
+      }
+      /* 3.05：OCPP 服务器类型（opts.ocppMode）。和固件一样：OCPPSET 切到自定义，默认系统时 OCPPGET 回 "-"。 */
+      case "OCPPMODEGET":
+        if (!o.ocppMode) return [];
+        return ["ACK OCPPMODE " + (st.ocppMode === "custom" ? "CUSTOM" : "DEFAULT")];
+      case "OCPPMODESET":
+        if (!o.ocppMode) return [];
+        if (arg !== "DEFAULT" && arg !== "CUSTOM") return ["ACK OCPPMODESET FAIL"];
+        if (!forget(name)) st.ocppMode = arg === "CUSTOM" ? "custom" : "default";
+        return ["ACK OCPPMODESET OK"];
       /* 不认识的行不回任何东西（M01 没有这些命令）。 */
       default: return [];
     }
   }
-  return { st, answer, sent, reboot };
+  /* 3.05：OCPP 服务器类型（能力位 ocppMode，../src/ocpp-mode.js）和 IP 设置一样，opts.ocppMode 才有。 */
+  const can = (key) => (key !== "wifiIp" || !!o.wip) && (key !== "ocppMode" || !!o.ocppMode);
+  return { st, answer, sent, reboot, can };
 }
 
 /* App 的 askLine：发一条，桩回的每一行各是一次蓝牙通知，过手机蓝牙层（切行、过滤、去掉行尾的
@@ -190,13 +225,14 @@ function ask(pile, step) {
   return lines.find((line) => step.accept(line)) || null;
 }
 
-/* runProfileJob 的读取。返回 { body, failed: [没读到的项] }。 */
-function backup(pile) {
+/* runProfileJob 的读取。返回 { body, failed: [没读到的项] }。can 默认是这台桩自己报的能力。 */
+function backup(pile, can) {
+  const has = can || pile.can;
   const body = blankBody();
   const failed = [];
   for (const section of SECTIONS) {
     if (sectionSkip(section, "read", body)) continue;
-    const plan = readPlan(section.key);
+    const plan = readPlan(section.key, has);
     let ok = !!plan.list;
     for (const step of plan.list || []) {
       const line = ask(pile, step);
@@ -211,14 +247,15 @@ const PARGET = { command: "PARGET", accept: (line) => /^ACK PAR\t/.test(line) };
 
 /* runProfileJob 的下发：先问现在有几路；每项写完读回来比；全部写完以后并充模式变了就发 REBOOT。
  * 返回 { failed, skipped, reasons, rebooted }。 */
-function restore(pile, body) {
+function restore(pile, body, can) {
+  const has = can || pile.can;
   const failed = [];
   const skipped = [];
   const reasons = {};
   const ports = profilePorts(ask(pile, PARGET));
   for (const section of SECTIONS) {
     if (sectionSkip(section, "write", body, ports)) { skipped.push(section.key); continue; }
-    const plan = writePlan(section.key, body);
+    const plan = writePlan(section.key, body, has);
     let ok = !!plan.list;
     if (!ok) reasons[section.key] = plan.error;
     for (const step of plan.list || []) {
@@ -227,11 +264,11 @@ function restore(pile, body) {
     }
     if (ok) {
       const got = blankBody();
-      for (const step of readPlan(section.key).list) {
+      for (const step of readPlan(section.key, has).list) {
         const line = ask(pile, step);
         if (!line || !step.ok(line, got)) { ok = false; break; }
       }
-      ok = ok && sameSection(section.key, body, got);
+      ok = ok && sameSection(section.key, body, got, has);
       if (!ok && !reasons[section.key]) reasons[section.key] = "读回的值和写入的不一样";
     }
     if (!ok) failed.push(section.key);
@@ -700,4 +737,181 @@ test("App.vue：一键配置读写期间心跳不带时间；每一项的名字�
       if (item.id !== "zh") assert.ok(hasKey(item.id, key), item.id + " 的表里没有: " + key);
     }
   }
+});
+
+/* ---- 3.05：一键配置带上 WiFi 的 IP 设置（放在「网络设置」里，body.wifi.ip） ---- */
+
+const STATIC_IP = { mode: "static", ip: "192.168.1.50", mask: "255.255.255.0", gw: "192.168.1.1", dns: "8.8.8.8" };
+/* 3.04 及更早的固件：没有 wifiIp，也没有 3.05 的 ocppMode。 */
+const oldCan = (key) => key !== "wifiIp" && key !== "ocppMode";
+
+test("IP 设置·读：3.05 的桩在 WiFi 三步之后发 WIPGET，存进 body.wifi.ip（DHCP 和静态）", () => {
+  const pile = makePile({ wip: true });
+  let out = backup(pile);
+  assert.deepEqual(out.failed, []);
+  assert.deepEqual(out.body.wifi.ip, { mode: "dhcp", ip: "", mask: "", gw: "", dns: "" });
+  const at = pile.sent.indexOf("WIPGET");
+  assert.ok(at > 0 && pile.sent[at - 1] === "WPASSGET", "WIPGET 紧跟在 WPASSGET 后面");
+  assert.deepEqual(readPlan("net", pile.can).list.map((step) => step.command), ["WIFISWGET", "WCFGGET", "WPASSGET", "WIPGET"]);
+  configured(pile);
+  pile.st.wip = { ...STATIC_IP };
+  out = backup(pile);
+  assert.deepEqual(out.failed, []);
+  assert.deepEqual(out.body.wifi, { on: true, ssid: "Shop_5G", pass: "p w,AP 1 ACK x", ip: STATIC_IP });
+  /* WIPGET 的应答只认 ACK WIP DHCP / STATIC，不把 ACK WIPSET 当成它；地址不合法的行读取失败。 */
+  const step = readPlan("net", pile.can).list[3];
+  assert.equal(step.accept("ACK WIPSET OK"), false);
+  assert.equal(step.accept("ACK WIP DHCP"), true);
+  const body = blankBody();
+  assert.equal(step.ok("ACK WIP STATIC 192.168.1.50 255.255.255.0 10.0.0.1 8.8.8.8", body), false);
+  assert.equal(body.wifi.ip, undefined);
+});
+
+test("IP 设置·读：老固件（没有 wifiIp）不发 WIPGET，这份配置没有 IP 字段，WiFi 照常读", () => {
+  for (const pile of [makePile(), makePile({ wip: true })]) {
+    const out = backup(pile, oldCan);
+    assert.deepEqual(out.failed, []);
+    assert.ok(!pile.sent.includes("WIPGET"));
+    assert.deepEqual(out.body.wifi, { on: false, ssid: "", pass: "" });
+  }
+  /* 不传 can 时 readPlan 按老固件，不发 WIPGET。 */
+  assert.deepEqual(readPlan("net").list.map((step) => step.command), ["WIFISWGET", "WCFGGET", "WPASSGET"]);
+  assert.deepEqual(blankBody().wifi, { on: false, ssid: "", pass: "" });
+});
+
+test("IP 设置·下发：先 WSAVE、再 WIPSET、最后 WIFISWSET；读回核对一致，再备份一次内容相同", () => {
+  const from = makePile({ wip: true });
+  configured(from);
+  from.st.wip = { ...STATIC_IP };
+  const { body } = backup(from);
+  const to = makePile({ wip: true });
+  const out = restore(to, JSON.parse(JSON.stringify(body)));
+  assert.deepEqual(out.failed, []);
+  assert.deepEqual(out.skipped, []);
+  assert.deepEqual(to.st.wip, STATIC_IP);
+  const net = to.sent.filter((cmd) => /^(WSAVE|WIPSET|WIFISWSET)\t/.test(cmd));
+  assert.deepEqual(net, ["WSAVE\tShop_5G\tp w,AP 1 ACK x",
+    "WIPSET\tSTATIC\t192.168.1.50\t255.255.255.0\t192.168.1.1\t8.8.8.8", "WIFISWSET\t1"]);
+  assert.deepEqual(backup(to).body, body);
+  /* 回到 DHCP：WIPSET⇥DHCP，桩上的静态地址清掉。没有热点名时只发 WIPSET 和 WIFISWSET。 */
+  const dhcp = blankBody();
+  dhcp.wifi = { on: false, ssid: "", pass: "", ip: { mode: "dhcp", ip: "", mask: "", gw: "", dns: "" } };
+  assert.deepEqual(writePlan("net", dhcp, to.can).list.map((step) => step.command), ["WIPSET\tDHCP", "WIFISWSET\t0"]);
+  const back = restore(to, dhcp);
+  assert.equal(back.failed.includes("net"), false);
+  assert.equal(to.st.wip.mode, "dhcp");
+});
+
+test("IP 设置·下发：配置里没有 IP 字段（旧备份）不发 WIPSET，桩上原来的 IP 设置不动，网络设置照常成功", () => {
+  const pile = makePile({ wip: true });
+  pile.st.wip = { ...STATIC_IP };
+  const body = blankBody();
+  body.wifi = { on: true, ssid: "Shop 5G", pass: "p w" };
+  assert.deepEqual(writePlan("net", body, pile.can).list.map((step) => step.command), ["WSAVE\tShop 5G\tp w", "WIFISWSET\t1"]);
+  const out = restore(pile, body);
+  assert.deepEqual(out.failed.filter((key) => key === "net"), []);
+  assert.ok(!out.skipped.includes("net"));
+  assert.ok(!pile.sent.some((cmd) => cmd.indexOf("WIPSET") === 0));
+  assert.deepEqual(pile.st.wip, STATIC_IP);
+  assert.equal(pile.st.ssid, "Shop 5G");
+  /* 读回核对时桩里有静态地址，配置里没有：不比 IP。 */
+  const got = blankBody();
+  got.wifi = { on: true, ssid: "Shop 5G", pass: "p w", ip: { ...STATIC_IP } };
+  assert.ok(sameSection("net", body, got, pile.can));
+});
+
+test("IP 设置·下发：固件没有 wifiIp 时不发 WIPSET、不比 IP，热点和开关照常下发，不算失败", () => {
+  const body = blankBody();
+  body.wifi = { on: true, ssid: "Shop 5G", pass: "p w", ip: { ...STATIC_IP } };
+  assert.deepEqual(writePlan("net", body, oldCan).list.map((step) => step.command), ["WSAVE\tShop 5G\tp w", "WIFISWSET\t1"]);
+  /* 配置里的 IP 设置填错了，老固件反正不发，也不拦。 */
+  const bad = JSON.parse(JSON.stringify(body));
+  bad.wifi.ip.gw = "10.0.0.1";
+  assert.ok(writePlan("net", bad, oldCan).list);
+  const pile = makePile();
+  const out = restore(pile, body);
+  assert.deepEqual(out.failed.filter((key) => key === "net"), []);
+  assert.ok(!pile.sent.some((cmd) => /^WIP/.test(cmd)));
+  assert.equal(pile.st.ssid, "Shop 5G");
+  const got = blankBody();
+  got.wifi = { on: true, ssid: "Shop 5G", pass: "p w" };
+  assert.equal(sameSection("net", body, got, oldCan), true);
+  assert.equal(sameSection("net", body, got, () => true), false, "有 wifiIp 时读回没有 IP 设置就不一致");
+});
+
+test("IP 设置·下发：填错的不发、整项报原因；桩回 FAIL、或回 OK 却没存下，如实报失败", () => {
+  const body = blankBody();
+  body.wifi = { on: true, ssid: "Shop 5G", pass: "p w", ip: { ...STATIC_IP, gw: "10.0.0.1" } };
+  const can = makePile({ wip: true }).can;
+  assert.equal(writePlan("net", body, can).error, WIFI_IP_WHY.gw);
+  body.wifi.ip = { mode: "static", ip: "192.168.1.50", mask: "", gw: "", dns: "" };
+  assert.equal(writePlan("net", body, can).error, WIFI_IP_WHY.empty);
+  body.wifi.ip = { ...STATIC_IP };
+  let pile = makePile({ wip: true, wipFail: true });
+  let out = restore(pile, JSON.parse(JSON.stringify(body)));
+  assert.ok(out.failed.includes("net"));
+  assert.equal(out.reasons.net, "充电桩没有收下这组设置，原来的设置没有改");
+  assert.ok(!pile.sent.includes("WIFISWSET\t1"), "WIPSET 失败后不再打开 WiFi");
+  pile = makePile({ wip: true, forget: ["WIPSET"] });
+  out = restore(pile, JSON.parse(JSON.stringify(body)));
+  assert.ok(out.failed.includes("net"));
+  assert.equal(out.reasons.net, "读回的值和写入的不一样");
+  const step = writePlan("net", body, can).list[1];
+  assert.equal(step.command.indexOf("WIPSET\tSTATIC\t"), 0);
+  assert.equal(step.accept("ACK WIP DHCP"), false);
+  assert.equal(step.accept("ACK WSAVE OK"), false);
+  assert.equal(step.ok("ACK WIPSET OK"), true);
+  assert.equal(step.reason("ACK WIPSET AUTH"), "充电桩没有接受");
+  assert.equal(step.reason(null), "回复超时");
+});
+
+test("IP 设置·导出导入：带 IP 字段的配置原样往返；旧 format=1、没有这个字段的文件照样导入；格式号和类型不变", () => {
+  assert.equal(PROFILE_FORMAT, 1);
+  assert.equal(EXPORT_KIND, "evcity-m01-oneclick");
+  const pile = makePile({ wip: true });
+  configured(pile);
+  pile.st.wip = { ...STATIC_IP };
+  const { body } = backup(pile);
+  assert.equal(bodyOk(body), true);
+  let n = 0;
+  const newId = () => "w" + (++n);
+  const text = exportText([makeProfile("门店", body, 1795000000000, newId())], 1795000000000);
+  assert.equal(JSON.parse(text).format, 1);
+  const got = importText(text, [], newId);
+  assert.equal(got.error, undefined);
+  assert.deepEqual(got.list[0].body.wifi.ip, STATIC_IP);
+  assert.deepEqual(got.list[0].body, body);
+  /* 旧 App 导出的（wifi 里没有 ip）照样导入；ip 是 null 也收。 */
+  const old = backup(makePile()).body;
+  assert.equal("ip" in old.wifi, false);
+  for (const wifi of [old.wifi, { ...old.wifi, ip: null }]) {
+    const file = JSON.stringify({ kind: EXPORT_KIND, format: 1, exportedAt: 1, profiles: [
+      { format: 1, id: "a", name: "旧", savedAt: 1, model: "M01", body: { ...old, wifi } }] });
+    const res = importText(file, [], newId);
+    assert.equal(res.error, undefined);
+    assert.equal(res.list.length, 1);
+  }
+  /* 形状不对的 IP 设置整份不导入。 */
+  for (const ip of [{ mode: "auto" }, "dhcp", [], { mode: "static", ip: 192 }]) {
+    const wrong = JSON.parse(JSON.stringify(body));
+    wrong.wifi.ip = ip;
+    assert.equal(bodyOk(wrong), false, JSON.stringify(ip));
+    const file = JSON.stringify({ kind: EXPORT_KIND, format: 1, profiles: [makeProfile("x", wrong, 1, "z")] });
+    assert.match(importText(file, [], newId).error, /配置不能用/);
+  }
+});
+
+test("IP 设置：一键配置里新出现的失败原因各语言的表里都有", () => {
+  const keys = ["充电桩没有收下这组设置，原来的设置没有改"].concat(Object.values(WIFI_IP_WHY));
+  for (const key of keys) {
+    for (const item of languages) {
+      if (item.id === "zh") continue;
+      const out = translate(item.id, key);
+      assert.ok(out && out !== key, item.id + " 没有翻译: " + key);
+    }
+  }
+  /* 并进 M01App.vue 的两处读取都带着能力（读的时候按 wifiIp 决定发不发 WIPGET）。 */
+  const vue = read("src/m01/M01App.vue");
+  assert.match(vue, /const plan = readPlan\(key, can\);/);
+  assert.match(vue, /mode === "read" \? readPlan\(section\.key, can\) : writePlan\(section\.key, body, can\)/);
 });

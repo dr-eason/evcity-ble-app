@@ -238,3 +238,72 @@ test("语言：M01 模块里选的语言存在 ac06-lang，两个模块共用；
   assert.ok(app.text().includes("Charge now"), app.text().slice(0, 300));
   app.close();
 });
+
+/* t460u：M01 的密码页也是自己画的数字键盘（../PinPad.vue），没有密码输入框；满 6 位不自动核对，
+ * 仍是点「连接」；「保存密码」仍是 checkbox，勾着就记住。 */
+test("M01 密码页：数字键盘输入、点「连接」才核对；保存密码是 checkbox", async () => {
+  const addr = "AA:00:00:00:00:61";
+  const { app, piles } = await setup([{ name: "EVCM_A1B2C3", addr, kind: "m01" }]);
+  app.click("EVCM_A1B2C3");
+  await flush();
+  const isKey = (n) => String(n.props.class || "").split(" ").includes("pin-key");
+  const padKey = (label) => app.click((n) => isKey(n) &&
+    (label === "退格" ? n.props["aria-label"] === "退格" : textOf(n) === label));
+  const filled = () => app.byClass("pin-cell").filter((n) => textOf(n) === "●").length;
+  assert.ok(app.text().includes("请输入充电桩的 6 位管理员密码"), app.text().slice(0, 300));
+  /* 只剩一个 checkbox，没有密码框。 */
+  assert.deepEqual(app.inputs().map((n) => n.props.type), ["checkbox"]);
+  assert.equal(app.byClass("pinpad").length, 1);
+  /* 输 7 位只留 6 位；退格、清空管用。 */
+  for (const digit of "1239") { padKey(digit); await flush(); }
+  assert.equal(filled(), 4);
+  padKey("退格"); await flush();
+  assert.equal(filled(), 3);
+  padKey("清空"); await flush();
+  assert.equal(filled(), 0);
+  for (const digit of "1234567") { padKey(digit); await flush(); }
+  assert.equal(filled(), 6);
+  await run(3000);
+  /* 满 6 位不自动核对。 */
+  assert.ok(!piles[addr].log.some((c) => c.startsWith("AUTH")), piles[addr].log.join("|"));
+  app.click("连接");
+  await run(10000);
+  assert.ok(piles[addr].log.includes("AUTH\t123456"), piles[addr].log.join("|"));
+  assert.ok(app.text().includes("10 路充电桩"), app.text().slice(0, 300));
+  /* checkbox 默认勾着：记住了。 */
+  assert.equal(app.evc.loadGate(addr), "123456");
+  app.close();
+});
+
+test("M01 密码页：外接键盘的数字、退格、回车也能用；回车等于点「连接」", async () => {
+  const addr = "AA:00:00:00:00:62";
+  const { app, piles } = await setup([{ name: "EVCM_D4E5F6", addr, kind: "m01" }]);
+  app.click("EVCM_D4E5F6");
+  await flush();
+  assert.ok(app.text().includes("请输入充电桩的 6 位管理员密码"), app.text().slice(0, 300));
+  let prevented = 0;
+  const press = async (key) => {
+    app.fire("keydown", { key, target: null, preventDefault() { prevented++; } });
+    await flush();
+  };
+  const filled = () => app.byClass("pin-cell").filter((n) => textOf(n) === "●").length;
+  for (const key of "1233") await press(key);
+  await press("Backspace");
+  assert.equal(filled(), 3);
+  /* 带 Ctrl 的不管。 */
+  app.fire("keydown", { key: "5", ctrlKey: true, target: null, preventDefault() { prevented++; } });
+  await flush();
+  assert.equal(filled(), 3);
+  for (const key of "456") await press(key);
+  assert.equal(filled(), 6);
+  await run(2000);
+  assert.ok(!piles[addr].log.some((c) => c.startsWith("AUTH")), "满 6 位不自动核对");
+  await press("Enter");
+  await run(10000);
+  assert.ok(piles[addr].log.includes("AUTH\t123456"), piles[addr].log.join("|"));
+  assert.equal(prevented, 9);
+  /* 离开密码页以后按键不再改密码。 */
+  await press("7");
+  assert.ok(app.text().includes("10 路充电桩"));
+  app.close();
+});

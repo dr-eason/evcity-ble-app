@@ -1,0 +1,446 @@
+/* 联网充电桩（AC-69）：在扫描页手动添加的桩，按设备 SN 走 IOT V2 的 HTTP 接口（不是蓝牙）查在线、
+ * 远程开始 / 停止充电、看充电过程。这里只有纯逻辑，没有 DOM，node 里能测（test/iot.test.mjs）。
+ *
+ * 接口：POST JSON 到 <基址>（路径 /api），body 是 { cmd, data }，文档没有写鉴权 Header，这里也不带。
+ * 基址只有一个：IOT_API_BASE = http://ocpp.evcity.cc:8896/api（用户 2026-11-30 指定，见
+ * /workspace/plans/ocpp_mode/CORRECTION-t425u.md）。文档里别的主机（home.iot.evc.hk:8716、iot.cn.gcss.hk:8846、
+ * 47.243.95.169:9806、{{dev}}）都不用，也不作后备。8896 只是这套 POST JSON 接口，不是固件目录或文件服务器
+ * （固件列表和升级包在 http://ftp.evcity.cc:8088，见 cloud-fw.js）。它和充电桩默认 OCPP 的 WebSocket
+ * ws://ocpp.evcity.cc:8899/ocpp16/<6 位 SN> 不是一回事（但两边的设备号是同一个 6 位 SN，见 IOT_SN_LEN）。
+ * 接口是明文 HTTP：Android 的 network_security_config.xml、iOS 的 ATS 给 ocpp.evcity.cc 开了明文例外。
+ * 原生桥只放行 IOT_API_ALLOWED 里这一个地址（Android MainActivity.iotUrl、iOS IotRules）；改地址要三处一起改并
+ * 发新安装包。
+ *
+ * 用到的命令（只这几条）：
+ *   GetClientListOnline { snList }        列表上的在线标记
+ *   GetClientInfo       { sn }            在线、枪数、每枪状态、交易号、实时电压电流电量
+ *   GetClientGunInfo    { sn, connectorId }  一把枪（GetClientInfo 读不到枪时用）
+ *   RemoteStartTransaction { sn, connectorId }
+ *   RemoteStopTransaction  { sn, transactionId, connectorId }
+ * 两路车充的 BkStartTransaction 要订单号、功率、时长等一堆必填项，文档没说怎么定，不做。
+ *
+ * 响应（2026-11-30 用只读命令在同一套 IOT V2 接口的另一台部署上探测到的样子，文档里没有字段表；8896 从本机
+ * 连不上，没有直接探测过）：
+ *   { success: true, message: "获取成功", data: ... }
+ *   GetClientListOnline → data: [{ sn, online, gunList: [{ connectorId, status, errorCode }] }]
+ *   GetClientInfo → data: { sn, online, guns, model, signal, gunList: [{ connectorId, status, errorCode,
+ *       updateTime, orderInfo: { isCharging, transactionId, idTag, timestamp, curr_meter_values: {
+ *       time, soc, voltage, current, powerUsed, powerActive, ... } } }] }（数是字符串；离线时 data 只有 sn、online）
+ *   GetClientGunInfo → data: { sn, connectorId, online, status, errorCode, orderInfo: { transactionId,
+ *       chargingStep, timestamp, meterValues: { 同上 } } }
+ * 解析都按“可能不是这个样子”写：{ code, data } / { cmd, payload } / 直接对象也认，认不出给清楚的错误。
+ *
+ * 联网走原生壳的桥（页面是 file://，自己 fetch 会被挡）：
+ *   JS → 原生：window.EVC.iotPost(id, url, json)
+ *   原生 → JS：window.__evcIot.done(id, status, bodyText, error)   status 0 = 没拿到响应，error 说原因
+ * 老壳子没有 EVC.iotPost：页面写“需要升级 App”，不假装在线。 */
+
+export const IOT_API_BASE = "http://ocpp.evcity.cc:8896/api";
+export const IOT_API_ALLOWED = Object.freeze([IOT_API_BASE]);
+/* 原生的连接 10 秒、读 15 秒；页面自己再兜一个总超时。 */
+export const IOT_TIMEOUT_MS = 30000;
+/* 实时页轮询间隔、列表刷新的最短间隔。 */
+export const IOT_POLL_MS = 5000;
+export const IOT_LIST_MIN_MS = 10000;
+/* 存在手机上的已添加列表。 */
+export const IOT_STORE_KEY = "evc.iot.piles";
+export const IOT_MAX_PILES = 50;
+/* 设备 SN 就是蓝牙广播名 EVC_ / EVCM_ 后面那 6 位（固件 ble_name_from_uid，字母表 0-9A-Z），也是充电桩默认
+ * OCPP 地址 ws://ocpp.evcity.cc:8899/ocpp16/<6 位 SN> 里的 <id>（t436u）。IOT 接口的 data.sn 发的就是这 6 位，
+ * 不加 EVC_ / EVCM_。 */
+export const IOT_SN_LEN = 6;
+/* 早先（6 位规则以前）存下的条目：只要是可见 ASCII、没有空白、不超过这么长，读出来照旧能用，不改写。 */
+export const IOT_SN_MAX = 48;
+
+/* ---- SN 和已添加的列表 ---- */
+
+/* 添加时用户填的 SN：只去掉首尾空白，其余原样（不改大小写，不去掉也不加 EVC_ / EVCM_ 前缀）。
+ * 要正好 IOT_SN_LEN 个英文字母或数字；不合格返回 ""。粘了整段广播名（EVC_A1B2C3）就是不合格，不偷偷剥前缀。 */
+export function cleanSn(text) {
+  const sn = String(text == null ? "" : text).trim();
+  return /^[0-9A-Za-z]{6}$/.test(sn) ? sn : "";
+}
+
+/* 存着的 SN（读列表、发请求用）：老规则，可见 ASCII、没有空白、最长 IOT_SN_MAX。6 位规则以前加的条目
+ * 照旧显示、照旧按原样发，不批量改写；用户想换成 6 位就删掉重新加。 */
+export function storedSn(text) {
+  const sn = String(text == null ? "" : text).trim();
+  if (!sn || sn.length > IOT_SN_MAX || !/^[\x21-\x7E]+$/.test(sn)) return "";
+  return sn;
+}
+
+/* 读出来的列表：[{ sn, addedAt }]，坏的条目丢掉，重复的只留第一条。 */
+export function normalPiles(raw) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(raw) ? raw : []).forEach((item) => {
+    const raw = item && typeof item === "object" ? item.sn : item;
+    const sn = typeof raw === "string" ? storedSn(raw) : "";
+    if (!sn || seen.has(sn) || out.length >= IOT_MAX_PILES) return;
+    seen.add(sn);
+    out.push({ sn, addedAt: Number.isFinite(item && item.addedAt) ? item.addedAt : 0 });
+  });
+  return out;
+}
+
+export function loadPiles(storage) {
+  try {
+    return normalPiles(JSON.parse((storage && storage.getItem(IOT_STORE_KEY)) || "[]"));
+  } catch (e) {
+    return [];
+  }
+}
+
+export function savePiles(storage, list) {
+  try {
+    if (storage) storage.setItem(IOT_STORE_KEY, JSON.stringify(normalPiles(list)));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* 加一台。返回 { list, error }：error 是 "" 或要显示的原因。已经有了不重复加。 */
+export function addPile(list, text, now) {
+  const piles = normalPiles(list);
+  const sn = cleanSn(text);
+  if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_" };
+  if (piles.some((item) => item.sn === sn)) return { list: piles, error: "这个 SN 已经在列表里" };
+  if (piles.length >= IOT_MAX_PILES) return { list: piles, error: "最多添加 50 台" };
+  return { list: piles.concat([{ sn, addedAt: Number.isFinite(now) ? now : 0 }]), error: "" };
+}
+
+export function removePile(list, sn) {
+  return normalPiles(list).filter((item) => item.sn !== sn);
+}
+
+/* ---- 请求 ---- */
+
+export function iotBody(cmd, data) {
+  return JSON.stringify({ cmd, data: data || {} });
+}
+export function reqOnline(snList) {
+  return iotBody("GetClientListOnline", { snList: normalPiles(snList).map((item) => item.sn) });
+}
+export function reqInfo(sn) {
+  return iotBody("GetClientInfo", { sn });
+}
+export function reqGun(sn, connectorId) {
+  return iotBody("GetClientGunInfo", { sn, connectorId: Number(connectorId) });
+}
+export function reqStart(sn, connectorId) {
+  return iotBody("RemoteStartTransaction", { sn, connectorId: Number(connectorId) });
+}
+export function reqStop(sn, transactionId, connectorId) {
+  return iotBody("RemoteStopTransaction", { sn, transactionId: Number(transactionId), connectorId: Number(connectorId) });
+}
+
+/* 这个地址原生会不会放行（页面先查一遍，免得发出去才知道）。 */
+export function iotUrlAllowed(url) {
+  return IOT_API_ALLOWED.indexOf(String(url)) >= 0;
+}
+
+/* ---- 响应 ---- */
+
+function obj(v) {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+/* 包络：{ success, message, data } / { code, msg|message, data } / { cmd, payload } / 直接是数据。
+ * 返回 { ok, message, data }；不是 JSON、不是对象返回 { ok: false, bad: true }。 */
+export function unwrap(text) {
+  let json = text;
+  if (typeof text === "string") {
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      return { ok: false, bad: true, message: "", data: null };
+    }
+  }
+  if (Array.isArray(json)) return { ok: true, message: "", data: json };
+  if (!obj(json)) return { ok: false, bad: true, message: "", data: null };
+  const message = typeof json.message === "string" ? json.message : (typeof json.msg === "string" ? json.msg : "");
+  if ("success" in json) return { ok: json.success === true, message, data: json.data === undefined ? null : json.data };
+  if ("code" in json) {
+    const code = Number(json.code);
+    return { ok: code === 0 || code === 200, message, data: json.data === undefined ? null : json.data };
+  }
+  if ("payload" in json) return { ok: true, message, data: json.payload };
+  if ("data" in json) return { ok: true, message, data: json.data };
+  return { ok: true, message, data: json };
+}
+
+function num(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+function bool(v) {
+  if (v === true || v === 1 || v === "1" || v === "true" || v === "True" || v === "online") return true;
+  return false;
+}
+
+function snOf(item) {
+  if (!obj(item)) return "";
+  const v = item.sn !== undefined ? item.sn : (item.SN !== undefined ? item.SN : item.deviceSn);
+  return v === undefined || v === null ? "" : String(v).trim();
+}
+
+function onlineOf(item) {
+  if (!obj(item)) return false;
+  if ("online" in item) return bool(item.online);
+  if ("Online" in item) return bool(item.Online);
+  if ("isOnline" in item) return bool(item.isOnline);
+  if ("status" in item && typeof item.status === "string") return /^online$/i.test(item.status);
+  return false;
+}
+
+function listOf(data) {
+  if (Array.isArray(data)) return data;
+  if (obj(data)) {
+    for (const key of ["list", "clientList", "snList", "items"]) if (Array.isArray(data[key])) return data[key];
+    if (snOf(data)) return [data];
+  }
+  return [];
+}
+
+/* 时间：Unix 秒或毫秒、或 ISO / "YYYY-MM-DD HH:MM:SS" 字符串。返回毫秒，认不出 null。 */
+export function iotTime(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number" || /^\d+(\.\d+)?$/.test(String(v).trim())) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+  }
+  const text = String(v).trim().replace(" ", "T");
+  const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : text + "Z");
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const CHARGING = /^(charging|suspendedev|suspendedevse)$/i;
+
+/* 一把枪：GetClientInfo 的 gunList 里的一项，或者 GetClientGunInfo 的 data。 */
+export function parseGunItem(item) {
+  if (!obj(item)) return null;
+  const id = num(item.connectorId !== undefined ? item.connectorId :
+    (item.connector_id !== undefined ? item.connector_id : item.ConnectorId));
+  if (id === null || id < 0) return null;
+  const order = obj(item.orderInfo) ? item.orderInfo : {};
+  const meter = obj(order.curr_meter_values) ? order.curr_meter_values :
+    (obj(order.meterValues) ? order.meterValues : (obj(item.meterValues) ? item.meterValues : {}));
+  const status = typeof item.status === "string" ? item.status : (typeof item.Status === "string" ? item.Status : "");
+  const txn = num(order.transactionId !== undefined ? order.transactionId : item.transactionId);
+  const charging = ("isCharging" in order) ? bool(order.isCharging) : CHARGING.test(status);
+  return {
+    connectorId: id,
+    status,
+    errorCode: typeof item.errorCode === "string" ? item.errorCode : "",
+    charging,
+    /* 交易号：没在充时平台留着上一单的号，不能拿它去停。 */
+    transactionId: txn !== null && txn > 0 ? txn : null,
+    startedAt: iotTime(order.timestamp),
+    meterAt: iotTime(meter.time),
+    voltage: num(meter.voltage),
+    current: num(meter.current),
+    powerW: num(meter.powerActive),
+    energyWh: num(meter.powerUsed),
+    soc: num(meter.soc),
+    updatedAt: iotTime(item.updateTime),
+  };
+}
+
+/* GetClientListOnline（或 GetClientListInfo）→ Map(sn → { online, guns: [{ connectorId, status }] })。
+ * 包络不对返回 null（列表上写“查不到”，不当成离线）。 */
+export function parseOnline(text) {
+  const got = unwrap(text);
+  if (!got.ok || got.bad) return null;
+  const out = new Map();
+  listOf(got.data).forEach((item) => {
+    const sn = snOf(item);
+    if (!sn) return;
+    const guns = (Array.isArray(item.gunList) ? item.gunList : []).map(parseGunItem).filter(Boolean);
+    out.set(sn, { online: onlineOf(item), guns });
+  });
+  return out;
+}
+
+/* GetClientInfo → { sn, online, gunCount, model, signal, guns: [...] }；认不出返回 { error }。 */
+export function parseInfo(text, sn) {
+  const got = unwrap(text);
+  if (got.bad) return { error: "bad" };
+  if (!got.ok) return { error: "server", message: got.message };
+  const data = obj(got.data) ? got.data : (listOf(got.data).find((item) => snOf(item) === sn) || null);
+  if (!obj(data)) return { error: "bad" };
+  if (sn && snOf(data) && snOf(data) !== sn) return { error: "bad" };
+  const guns = (Array.isArray(data.gunList) ? data.gunList : []).map(parseGunItem).filter(Boolean)
+    .sort((a, b) => a.connectorId - b.connectorId);
+  const count = num(data.guns);
+  return {
+    sn: snOf(data) || sn || "",
+    online: onlineOf(data),
+    gunCount: count !== null && count > 0 ? count : guns.length,
+    model: typeof data.model === "string" ? data.model : "",
+    signal: num(data.signal),
+    guns,
+  };
+}
+
+/* GetClientGunInfo → 一把枪（带 online）；认不出返回 { error }。 */
+export function parseGun(text) {
+  const got = unwrap(text);
+  if (got.bad) return { error: "bad" };
+  if (!got.ok) return { error: "server", message: got.message };
+  const gun = parseGunItem(got.data);
+  if (!gun) return { error: "bad" };
+  return Object.assign(gun, { online: onlineOf(got.data) });
+}
+
+/* 开始 / 停止的应答：{ ok, message }。平台多半只说受理了没有，结果要看后面的实时信息。 */
+export function parseAction(text) {
+  const got = unwrap(text);
+  if (got.bad) return { ok: false, bad: true, message: "" };
+  let ok = got.ok;
+  if (ok && obj(got.data)) {
+    const status = got.data.status !== undefined ? got.data.status : got.data.Status;
+    if (typeof status === "string" && /^(rejected|failed|fail)$/i.test(status)) ok = false;
+  }
+  return { ok, message: got.message };
+}
+
+/* 这把枪现在能不能开始 / 停止。 */
+export function canStart(online, gun) {
+  return !!online && !!gun && !gun.charging && !/^(faulted|unavailable|reserved)$/i.test(gun.status);
+}
+export function canStop(online, gun) {
+  return !!online && !!gun && gun.charging && gun.transactionId !== null;
+}
+
+/* 枪的列表：平台只报了枪数、没给 gunList 的，按 1…枪数补空的。至少一把（单枪默认 connector 1）。 */
+export function gunsOf(info) {
+  const guns = (info && Array.isArray(info.guns)) ? info.guns.slice() : [];
+  const count = Math.max(1, (info && info.gunCount) || 0);
+  for (let id = 1; id <= count; id++) {
+    if (!guns.some((g) => g.connectorId === id)) {
+      guns.push({ connectorId: id, status: "", errorCode: "", charging: false, transactionId: null,
+        startedAt: null, meterAt: null, voltage: null, current: null, powerW: null, energyWh: null, soc: null, updatedAt: null });
+    }
+  }
+  return guns.sort((a, b) => a.connectorId - b.connectorId);
+}
+
+/* 显示用的数：没有就 "—"。 */
+export function fmt(v, digits, unit) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return v.toFixed(digits) + (unit ? " " + unit : "");
+}
+export function fmtEnergy(wh) {
+  return wh === null || wh === undefined || !Number.isFinite(wh) ? "—" : (wh / 1000).toFixed(2) + " kWh";
+}
+export function fmtPower(w) {
+  return w === null || w === undefined || !Number.isFinite(w) ? "—" : (w / 1000).toFixed(2) + " kW";
+}
+export function fmtDuration(startMs, nowMs) {
+  if (!Number.isFinite(startMs) || !Number.isFinite(nowMs) || nowMs < startMs) return "—";
+  const s = Math.floor((nowMs - startMs) / 1000);
+  const p = (n) => (n < 10 ? "0" : "") + n;
+  return p(Math.floor(s / 3600)) + ":" + p(Math.floor((s % 3600) / 60)) + ":" + p(s % 60);
+}
+
+/* OCPP 的状态名 → 界面上的中文（键，翻译表里有）。认不出的原样。 */
+export const IOT_STATUS = {
+  Available: "空闲",
+  Preparing: "已插枪",
+  Charging: "充电中",
+  SuspendedEV: "车辆暂停",
+  SuspendedEVSE: "充电桩暂停",
+  Finishing: "充电结束",
+  Reserved: "已预约",
+  Unavailable: "不可用",
+  Faulted: "故障",
+};
+export function statusText(status) {
+  return IOT_STATUS[status] || status || "未知";
+}
+
+/* ---- 原生桥 ---- */
+
+let seq = 0;
+
+/* 发一条。返回 Promise<{ status, body, error }>：status 0 是没拿到响应（error："network" / "timeout" /
+ * "blocked" / "too large" / "unsupported"）。opts.win 是 window（测试里给假的），opts.timeoutMs。 */
+export function iotPost(url, body, opts) {
+  const o = opts || {};
+  const win = o.win || (typeof window !== "undefined" ? window : null);
+  const api = win && win.EVC;
+  if (!api || typeof api.iotPost !== "function") {
+    return Promise.resolve({ status: 0, body: "", error: "unsupported" });
+  }
+  if (!iotUrlAllowed(url)) return Promise.resolve({ status: 0, body: "", error: "blocked" });
+  const hub = win.__evcIot || (win.__evcIot = { waits: {} });
+  if (!hub.waits) hub.waits = {};
+  if (typeof hub.done !== "function") {
+    hub.done = (id, status, text, error) => {
+      const wait = hub.waits[id];
+      if (!wait) return;
+      delete hub.waits[id];
+      wait({ status: Number(status) || 0, body: text == null ? "" : String(text), error: error ? String(error) : "" });
+    };
+  }
+  const id = "iot" + (++seq) + "-" + Date.now();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (hub.waits[id]) {
+        delete hub.waits[id];
+        resolve({ status: 0, body: "", error: "timeout" });
+      }
+    }, o.timeoutMs || IOT_TIMEOUT_MS);
+    hub.waits[id] = (result) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    try {
+      api.iotPost(id, url, body);
+    } catch (e) {
+      delete hub.waits[id];
+      clearTimeout(timer);
+      resolve({ status: 0, body: "", error: "network" });
+    }
+  });
+}
+
+/* 桥的结果 → 界面上的一句话（中文是键）。拿到了 2xx 返回 ""。 */
+export function failText(result) {
+  if (!result) return "无法连接服务器，请检查手机网络后重试";
+  if (result.error === "unsupported") return "当前 APP 版本不支持联网充电桩，请升级 APP";
+  if (result.error === "blocked") return "这个服务器地址不在 APP 允许的范围内";
+  if (result.error === "timeout") return "服务器没有应答，请稍后重试";
+  if (result.status === 0) return "无法连接服务器，请检查手机网络后重试";
+  if (result.status < 200 || result.status >= 300) return "服务器返回错误 {code}";
+  return "";
+}
+
+/* 扫描页上一台联网充电桩的标记。state：undefined 还没查、"busy" 正在查、"error" 查不到（网络或服务器）、
+ * "unsupported" 老壳子、{ online } 查到了。返回 { badge（中文键）, kind（样式） }。 */
+export function listBadge(state) {
+  if (state === "unsupported") return { badge: "需要升级 APP", kind: "off" };
+  if (state === "error") return { badge: "查不到", kind: "off" };
+  if (state && typeof state === "object") return state.online ? { badge: "在线", kind: "on" } : { badge: "离线", kind: "off" };
+  return { badge: "查询中", kind: "busy" };
+}
+
+/* 把 GetClientListOnline 的结果铺到列表上：返回 { sn → state }。查失败（parse 是 null）的每一台都是 "error"。 */
+export function onlineStates(list, result) {
+  const out = {};
+  const piles = normalPiles(list);
+  if (result && result.error === "unsupported") {
+    piles.forEach((item) => { out[item.sn] = "unsupported"; });
+    return out;
+  }
+  const map = result && result.status >= 200 && result.status < 300 ? parseOnline(result.body) : null;
+  piles.forEach((item) => {
+    if (!map) out[item.sn] = "error";
+    else out[item.sn] = map.has(item.sn) ? { online: map.get(item.sn).online } : { online: false };
+  });
+  return out;
+}

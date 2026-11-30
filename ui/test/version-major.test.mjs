@@ -46,6 +46,12 @@ test("各功能的最低版本：3.x 都算够新", () => {
 
 test("一键配置：3.0.0 的桩每一组都不因为版本跳过（读和写）", () => {
   for (const section of SECTIONS) {
+    if (section.key === "ocppmode") {
+      /* 3.05.00 起才有的 OCPP 服务器类型：3.0.0 跳过，3.05.00 不跳过。 */
+      assert.equal(sectionSkip(section, "read", "3.0.0", blankBody()), "固件不支持");
+      assert.equal(sectionSkip(section, "read", "3.05.00", blankBody()), "");
+      continue;
+    }
     assert.equal(sectionSkip(section, "read", "3.0.0", blankBody()), "", section.key);
     assert.equal(sectionSkip(section, "read", "V3.0.0", blankBody()), "", section.key);
     const why = sectionSkip(section, "write", "3.0.0", blankBody(), { withLte: true });

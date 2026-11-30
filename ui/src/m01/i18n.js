@@ -9,6 +9,8 @@ import { authPacks } from "./packs-auth.js";
 import { compatPacks } from "./packs-compat.js";
 import { saveBtnPacks } from "./packs-savebtn.js";
 import { cloudPacks } from "../packs-cloud.js";
+import { wifiIpPacks } from "../packs-wifiip.js";
+import { ocppModePacks } from "../packs-ocpp.js";
 
 const en = {
   "返回": "Back",
@@ -446,6 +448,18 @@ Object.keys(cloudPacks).forEach((lang) => {
 });
 
 /* 这种语言的表里有没有这一句（不算回退到英文、不算按行首匹配）。测试用。 */
+/* WiFi 的 IP 设置（3.05.00，../wifi-ip.js；和 AC06 共用一份译文）：../packs-wifiip.js。表里已经有的句子不覆盖。 */
+Object.keys(wifiIpPacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(wifiIpPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = wifiIpPacks[lang][key]; });
+
+/* OCPP 默认系统 / 自定义平台（3.05，ocpp-mode.js；AC06 和 M01 的 OCPP 页都用）：packs-ocpp.js。表里已经有的句子不覆盖。 */
+Object.keys(ocppModePacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(ocppModePacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = ocppModePacks[lang][key]; });
+});
+});
+
 export function hasKey(lang, text) {
   return !!packs[lang] && Object.prototype.hasOwnProperty.call(packs[lang], text);
 }

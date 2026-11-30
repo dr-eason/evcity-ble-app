@@ -16,6 +16,9 @@ import { pinPacks } from "./packs-pin.js";
 import { updatePacks } from "./packs-update.js";
 import { cloudPacks } from "./packs-cloud.js";
 import { h5Packs } from "./packs-h5.js";
+import { wifiIpPacks } from "./packs-wifiip.js";
+import { ocppModePacks } from "./packs-ocpp.js";
+import { iotPacks } from "./packs-iot.js";
 
 const en = {
   "返回": "Back",
@@ -880,6 +883,24 @@ Object.keys(updatePacks).forEach((lang) => {
 Object.keys(h5Packs).forEach((lang) => {
   if (!packs[lang]) return;
   Object.keys(h5Packs[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = h5Packs[lang][key]; });
+});
+
+/* WiFi 的 IP 设置（3.05.00，wifi-ip.js；AC06 和 M01 的 WiFi 页都用）：packs-wifiip.js。表里已经有的句子不覆盖。 */
+Object.keys(wifiIpPacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(wifiIpPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = wifiIpPacks[lang][key]; });
+
+/* OCPP 默认系统 / 自定义平台（3.05，ocpp-mode.js；AC06 和 M01 的 OCPP 页都用）：packs-ocpp.js。表里已经有的句子不覆盖。 */
+Object.keys(ocppModePacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(ocppModePacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = ocppModePacks[lang][key]; });
+
+/* 联网充电桩（AC-69，iot.js、IotPile.vue、扫描页）：packs-iot.js。表里已经有的句子不覆盖。 */
+Object.keys(iotPacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(iotPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = iotPacks[lang][key]; });
+});
+});
 });
 
 export function translate(lang, text, vars) {

@@ -27,6 +27,11 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
         self?.run(script)
     }
 
+    /// 联网充电桩（AC-69）：EVC.iotPost 的请求，结果是一句 JavaScript，走 run() 回页面。
+    private lazy var iot = IotFetch { [weak self] script in
+        self?.run(script)
+    }
+
     /// App 更新检查（AC-34）：EVC.updCheck 的查询，结果是一句 JavaScript，走 run() 回页面。
     private lazy var appUpdate = AppUpdateCheck { [weak self] script in
         self?.run(script)
@@ -352,6 +357,8 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
             link?.setProfile(which)
         case .cloudGet(let id, let url, let kind):
             cloud.get(id: id, url: url, kind: kind)
+        case .iotPost(let id, let url, let json):
+            iot.post(id: id, url: url, json: json)
         // 界面热更新（H5Updater.swift）。开关关着时 h5 是 nil，这几种调用一律不理。
         case .h5Check:
             h5?.check()
@@ -380,6 +387,7 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
     private func restart() {
         link?.shutdown()
         cloud.cancelAll()
+        iot.cancelAll()
         h5?.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         pending.removeAll()

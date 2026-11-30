@@ -163,6 +163,35 @@ final class BridgeCallTests: XCTestCase {
         XCTAssertNil(call("cloudGet", [1, url, "text"]))
     }
 
+    /// 联网充电桩（AC-69）：EVC.iotPost 的解析和 IotRules。地址和 Android 的 IotUrlTest、ui/test/iot.test.mjs 同一批。
+    func testIotPost() {
+        let url = "http://ocpp.evcity.cc:8896/api"
+        let body = "{\"cmd\":\"GetClientInfo\",\"data\":{\"sn\":\"A1\"}}"
+        XCTAssertEqual(call("iotPost", ["i1", url, body]), .iotPost(id: "i1", url: url, json: body))
+        // 地址不合格也照样解析出来：要回页面一个 blocked，由 IotRules 在处理时拦。
+        XCTAssertEqual(call("iotPost", ["i2", "http://evil.example/api", body]),
+                       .iotPost(id: "i2", url: "http://evil.example/api", json: body))
+        XCTAssertNil(call("iotPost", ["i1", url]))
+        XCTAssertNil(call("iotPost", ["i1", 5, body]))
+    }
+
+    func testIotRules() {
+        for url in IotRules.allowed {
+            XCTAssertEqual(IotRules.url(url)?.absoluteString, url)
+        }
+        for bad in ["", "http://ocpp.evcity.cc:8896/api/", "https://ocpp.evcity.cc:8896/api", "http://ocpp.evcity.cc/api",
+                    "http://ocpp.evcity.cc:8899/api", "http://user@ocpp.evcity.cc:8896/api", "http://ocpp.evcity.cc:8896/api?x=1",
+                    "http://iot.cn.gcss.hk:8846/api", "https://iot.cn.gcss.hk/api", "http://home.iot.evc.hk:8716/api",
+                    "http://47.243.95.169:9806/api", "http://ftp.evcity.cc:8088/files/"] {
+            XCTAssertNil(IotRules.url(bad), bad)
+        }
+        XCTAssertTrue(IotRules.bodyOk("{}"))
+        XCTAssertFalse(IotRules.bodyOk(""))
+        XCTAssertFalse(IotRules.bodyOk(String(repeating: "a", count: IotRules.maxRequest + 1)))
+        XCTAssertEqual(IotRules.doneScript(id: "i1", status: 200, text: "{\"a\":1}", error: ""),
+                       "window.__evcIot&&window.__evcIot.done&&window.__evcIot.done.apply(null,[\"i1\",200,\"{\\\"a\\\":1}\",\"\"])")
+    }
+
     func testCloudRulesAllowed() {
         XCTAssertTrue(CloudRules.allowed(url: "http://ftp.evcity.cc:8088/files/AC06/"))
         XCTAssertTrue(CloudRules.allowed(url: "http://ftp.evcity.cc:8088/files/M01/V1.0.0/"))
@@ -326,11 +355,11 @@ final class BridgeEventTests: XCTestCase {
 
     func testShimInitAppVersion() {
         let script = ShimInit(locale: "en", gate: [:], mock: false, nativeFilePicker: false,
-                              appVersion: "3.04", appBuild: "30400").script
+                              appVersion: "3.05", appBuild: "30500").script
         let body = String(script.dropFirst("window.__evcInit = ".count).dropLast(2))
         let object = decode(body)
-        XCTAssertEqual(object["appVersion"] as? String, "3.04")
-        XCTAssertEqual(object["appBuild"] as? String, "30400")
+        XCTAssertEqual(object["appVersion"] as? String, "3.05")
+        XCTAssertEqual(object["appBuild"] as? String, "30500")
     }
 
     // 界面热更新：没有热更新的值时 ShimInit 的脚本和以前一样（一句 window.__evcInit = {...};）。

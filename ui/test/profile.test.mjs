@@ -666,7 +666,7 @@ test("2.8.0 的桩：16 组都读到（4G 开关也读），还原到另一台 2
   configured28(source);
   const { body, failed, skipped } = backup(source, false);
   assert.deepEqual(failed, []);
-  assert.deepEqual(skipped, ["gbstop"]);
+  assert.deepEqual(skipped, ["gbstop", "ocppmode"]);
   assert.equal(body.scrLang, 4);
   assert.equal(body.scrTheme, 5);
   assert.equal(body.phase, 1);
@@ -676,7 +676,7 @@ test("2.8.0 的桩：16 组都读到（4G 开关也读），还原到另一台 2
   const result = restore(target, JSON.parse(JSON.stringify(body)));
   assert.deepEqual(result, []);
   /* 没勾 4G 开关：跳过，其余都写了。 */
-  assert.deepEqual(result.skipped, ["gbstop", "lte"]);
+  assert.deepEqual(result.skipped, ["gbstop", "lte", "ocppmode"]);
   assert.deepEqual([target.st.scrLang, target.st.scrTheme, target.st.phase], [4, 5, 1]);
   assert.deepEqual(backup(target, false).body, body);
 });
@@ -689,7 +689,7 @@ test("旧备份（没有屏幕语言、颜色、相位、4G 开关）还原到 2
   Object.assign(target.st, { scrLang: 3, scrTheme: 0, phase: 1 });
   const result = restore(target, JSON.parse(JSON.stringify(saved.body)), { withLte: true });
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, ["gbstop", "lte", "scrlang", "scrtheme", "phase"]);
+  assert.deepEqual(result.skipped, ["gbstop", "lte", "ocppmode", "scrlang", "scrtheme", "phase"]);
   assert.deepEqual([target.st.scrLang, target.st.scrTheme, target.st.phase], [3, 0, 1]);
   /* 原来的几组照样写上了。 */
   assert.equal(target.st.imax, 16);
@@ -704,7 +704,7 @@ test("2.8.0 的备份还原到旧固件：屏幕语言、颜色、4G 跳过（�
   const result = restore(target, JSON.parse(JSON.stringify(saved)), { withLte: true });
   assert.deepEqual(result, []);
   /* APN 在 4G 开关前面（先存 APN，再开 4G）。 */
-  assert.deepEqual(result.skipped, ["gbstop", "apn", "lte", "scrlang", "scrtheme"]);
+  assert.deepEqual(result.skipped, ["gbstop", "apn", "lte", "ocppmode", "scrlang", "scrtheme"]);
   assert.equal(target.st.phase, 1);
   /* 旧固件的桩备份出来：这几组是 null，整份照样保存。 */
   const back = backup(makePile("2.6.0"), false);
@@ -717,14 +717,14 @@ test("版本号是 2.8.0、但还没有屏幕语言和颜色命令的固件：�
   configured28(pile);
   const { body, failed, skipped } = backup(pile, false);
   assert.deepEqual(failed, []);
-  assert.deepEqual(skipped, ["gbstop", "scrlang", "scrtheme"]);
+  assert.deepEqual(skipped, ["gbstop", "ocppmode", "scrlang", "scrtheme"]);
   assert.equal(body.scrLang, null);
   assert.equal(body.phase, 1);
   const full = makePile("2.8.0", 10);
   configured28(full);
   const result = restore(makePile("2.8.0", 10, { noScr: true }), backup(full, false).body);
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, ["gbstop", "lte", "scrlang", "scrtheme"]);
+  assert.deepEqual(result.skipped, ["gbstop", "lte", "ocppmode", "scrlang", "scrtheme"]);
 });
 
 test("相位：充电中改成另一个值桩回 BUSY，这一组失败并提示先停充电；其余组照写，不回滚", () => {
@@ -766,7 +766,7 @@ test("4G 开关：勾了才下发；下发在 OCPP 前面，用 4G 联网的备�
   Object.assign(target.st, { wifiOn: true, lteOn: false });
   const result = restore(target, JSON.parse(JSON.stringify(saved)), { withLte: true });
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, ["gbstop"]);
+  assert.deepEqual(result.skipped, ["gbstop", "ocppmode"]);
   assert.deepEqual([target.st.lteOn, target.st.wifiOn, target.st.ocppOn], [true, false, true]);
   /* 不勾：4G 开关不动。 */
   const keep = makePile("2.8.0", 10);
@@ -816,7 +816,7 @@ test("4G 联网的备份按默认下发到用 WiFi 的桩：先存 APN，再开 
   Object.assign(target.st, { wifiOn: true, ssid: "shop", pass: "pw12345678", lteOn: false, ocppOn: true, url: "ws://old.example/ocpp/X" });
   const result = restore(target, JSON.parse(JSON.stringify(saved)), { withLte: defaultWithLte(saved) });
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, []);
+  assert.deepEqual(result.skipped, ["ocppmode"]);
   /* 最后：4G 开、WiFi 关、OCPP 开，地址和 APN 都是备份里的。 */
   assert.deepEqual([target.st.lteOn, target.st.wifiOn, target.st.ocppOn, target.st.tel], [true, false, true, false]);
   assert.equal(target.st.url, saved.ocpp.url);
@@ -837,6 +837,7 @@ test("4G 联网的备份按默认下发到用 WiFi 的桩：先存 APN，再开 
   const back = backup(target, false).body;
   for (const key of SECTIONS.map((item) => item.key)) {
     if (key === "net") continue;
+    if (key === "ocppmode") continue;     /* 3.0.0 的桩没有 OCPP服务器类型，两份都是 null */
     assert.ok(sameSection(key, saved, back), key);
   }
   assert.equal(back.wifi.on, false);
@@ -865,7 +866,7 @@ test("4G 联网的备份、用户取消了勾：4G 开关跳过不发，桩上 4
   Object.assign(target.st, { wifiOn: true, lteOn: false, ocppOn: true });
   const result = restore(target, JSON.parse(JSON.stringify(saved)), { withLte: false });
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, ["lte"]);
+  assert.deepEqual(result.skipped, ["lte", "ocppmode"]);
   assert.ok(!target.sent.includes("LTESET"));
   assert.equal(target.st.lteOn, false);
 });
@@ -881,7 +882,7 @@ test("4G 关的备份按默认下发：不发 LTESET，桩上 4G 开关不动", 
     Object.assign(target.st, { lteOn, wifiOn: !lteOn, ocppOn: true });
     const result = restore(target, JSON.parse(JSON.stringify(saved)), { withLte: defaultWithLte(saved) });
     assert.deepEqual(result, []);
-    assert.deepEqual(result.skipped, ["lte"]);
+    assert.deepEqual(result.skipped, ["lte", "ocppmode"]);
     assert.ok(!target.sent.includes("LTESET"));
     /* 备份里 WiFi 开着：打开 WiFi，固件按互斥关掉 4G，OCPP 还是开的。 */
     assert.deepEqual([target.st.wifiOn, target.st.lteOn, target.st.ocppOn], [true, false, true]);
@@ -1058,7 +1059,7 @@ test("新提示 12 种语言都有：跳过原因、相位 BUSY、导出导入�
 test("严格模式：在即插即充后面，可有可无，桩不回按不支持跳过；格式号没有加", () => {
   const keys = SECTIONS.map((item) => item.key);
   assert.equal(keys.indexOf("gbstop"), keys.indexOf("plug") + 1);
-  assert.equal(keys.length, 17);
+  assert.equal(keys.length, 18);      /* 3.05 加了 OCPP服务器类型（ocppmode） */
   const section = SECTIONS.find((item) => item.key === "gbstop");
   assert.deepEqual(section, { key: "gbstop", name: "严格模式", since: [3, 0, 0], optional: true, quiet: true });
   assert.equal(PROFILE_FORMAT, 2);
@@ -1116,13 +1117,13 @@ test("这一版的桩：17 组都读到，设置在备份里；还原到另一�
     source.st.gbStop = on;
     const { body, failed, skipped } = backup(source, false);
     assert.deepEqual(failed, []);
-    assert.deepEqual(skipped, []);
+    assert.deepEqual(skipped, ["ocppmode"]);
     assert.equal(body.gbStop, on);
     const target = makePile("3.0.0", 10);
     target.st.gbStop = !on;
     const result = restore(target, JSON.parse(JSON.stringify(body)));
     assert.deepEqual(result, []);
-    assert.deepEqual(result.skipped, ["lte"]);
+    assert.deepEqual(result.skipped, ["lte", "ocppmode"]);
     assert.equal(target.st.gbStop, on);
     assert.ok(target.sent.includes("GBSTOPSET"));
     assert.deepEqual(backup(target, false).body, body);
@@ -1155,7 +1156,7 @@ test("版本号也是 3.0.0、但没有这两条命令的固件：读、写都�
   configured28(early);
   const { body, failed, skipped } = backup(early, false);
   assert.deepEqual(failed, []);
-  assert.deepEqual(skipped, ["gbstop"]);
+  assert.deepEqual(skipped, ["gbstop", "ocppmode"]);
   assert.equal(body.gbStop, null);
   /* 带这一项的备份下发到它上面：这一项跳过，别的照写。 */
   const source = makePile("3.0.0", 10);
@@ -1165,7 +1166,7 @@ test("版本号也是 3.0.0、但没有这两条命令的固件：读、写都�
   const target = makePile("3.0.0", 10, { noGb: true });
   const result = restore(target, JSON.parse(JSON.stringify(full)));
   assert.deepEqual(result, []);
-  assert.deepEqual(result.skipped, ["gbstop", "lte"]);
+  assert.deepEqual(result.skipped, ["gbstop", "lte", "ocppmode"]);
   assert.equal(target.st.imax, source.st.imax);
   /* 更旧的固件（2.8.0）：按版本直接跳过，命令都不发。 */
   const older = makePile("2.8.0", 10);

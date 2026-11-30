@@ -1,12 +1,29 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
-import { resolve } from "path";
+import { isAbsolute, resolve } from "path";
 
 /* 单文件 index.html 写到哪里：AC-V2 里是 Android 壳的 ../android/assets/（APP/ui 旁边有 ../android/），
  * 公开仓 evcity-ble-app 里没有 Android 壳，写到 ../assets/。iOS 的 build_ui.sh 按同样的规则找。 */
 function assetsDir() {
+  const env = envDir("EVC_UI_ASSETS_DIR");
+  if (env) return env;
   return existsSync(resolve("../android/AndroidManifest.xml")) ? resolve("../android/assets") : resolve("../assets");
+}
+
+/* 出发版用的安装包时不能动仓库里的 APP/android/assets/（tools/release/build_app.py）：两个环境变量可以把输出改到别处，
+ *   EVC_UI_ASSETS_DIR  单文件 index.html + manifest.json 写到这个目录（不给就按上面的规则）
+ *   EVC_UI_DIST_DIR    vite 的中间输出目录（不给就是 APP/ui/dist）
+ * 都要写绝对路径；不给时和原来完全一样。 */
+function envDir(name) {
+  const v = process.env[name];
+  if (!v) return "";
+  if (!isAbsolute(v)) throw new Error(name + " 要写绝对路径，现在是 " + JSON.stringify(v));
+  return resolve(v);
+}
+
+function distDir() {
+  return envDir("EVC_UI_DIST_DIR") || resolve("dist");
 }
 
 /* 界面热更新（src/h5-update.js；方案在 AC-V2 的 APP/文档/H5热更新方案.md）：这一份界面是哪个基座的第几版。
@@ -39,7 +56,7 @@ function oneHtml() {
     name: "one-html",
     apply: "build",
     closeBundle() {
-      const dist = resolve("dist");
+      const dist = distDir();
       let html = readFileSync(resolve(dist, "index.html"), "utf8");
       const script = html.match(/<script[^>]+src="([^"]+)"[^>]*><\/script>/);
       const style = html.match(/<link[^>]+href="([^"]+)"[^>]*>/);
@@ -56,7 +73,7 @@ function oneHtml() {
       html = html.replace("<head>", () => `<head><meta name="evc-h5" content="${base}.r${rev}">`);
       const out = assetsDir();
       rmSync(out, { recursive: true, force: true });
-      mkdirSync(out);
+      mkdirSync(out, { recursive: true });
       writeFileSync(resolve(out, "index.html"), html);
       writeFileSync(resolve(out, "manifest.json"), JSON.stringify({ kind: H5_KIND, base, rev }) + "\n");
     },
@@ -95,6 +112,8 @@ export default defineConfig({
   },
   plugins: [vue(), oneHtml()],
   build: {
+    outDir: distDir(),
+    emptyOutDir: true,
     target: "chrome61",
     cssCodeSplit: false,
     sourcemap: false,

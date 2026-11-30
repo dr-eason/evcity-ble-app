@@ -4,6 +4,9 @@ import { SCREEN_THEMES, parseScrThemeAck } from "./scrtheme.js";
 import { PHASE_BUSY_REASON, parsePhaseLine } from "./phase.js";
 import { parseLteSwitch } from "./lte.js";
 import { parseGbStopLine } from "./gbstop.js";
+import {
+  acceptOcppModeGet, acceptOcppModeSet, ocppModeCommand, ocppModeSetOk, takeOcppModeGet, validOcppMode,
+} from "./ocpp-mode.js";
 
 /* 每一组。下发按这个顺序：
  *   since     桩的固件从这个版本起才有这组命令；更旧（或者版本读不出）的桩上读取、下发都跳过。
@@ -37,6 +40,11 @@ export const SECTIONS = [
    * OCPP 开关，读回核对才对得上。 */
   { key: "lte", name: "4G 开关", since: [2, 6, 16], optional: true, needs: "withLte" },
   { key: "ocpp", name: "OCPP设置" },
+  /* OCPP 默认系统 / 自定义平台（固件 3.05.00 起，ocpp-mode.js）。排在 OCPP 设置后面：备份里有地址时
+   * 先 OCPPSET（桩切到自定义）、读回核对，再按备份的模式发 OCPPMODESET（默认系统就切回去，存着的
+   * 地址不清）。默认系统的备份里没有地址（OCPPGET 回 "-"），不会发 OCPPSET。旧备份没有这一项：
+   * 跳过，不改桩上已经选定的模式。3.05.00 的早期测试固件还没有这两条命令：一声不吭按不支持跳过。 */
+  { key: "ocppmode", name: "OCPP服务器类型", since: [3, 5, 0], optional: true, quiet: true },
   /* 屏幕语言、屏幕颜色（固件 2.8.0 起）。 */
   { key: "scrlang", name: "屏幕语言", since: [2, 8, 0], optional: true, quiet: true },
   { key: "scrtheme", name: "屏幕颜色", since: [2, 8, 0], optional: true, quiet: true },
@@ -80,6 +88,7 @@ export function hasSection(key, body) {
     case "scrtheme": return validScrTheme(body.scrTheme);
     case "phase": return validPhase(body.phase);
     case "gbstop": return typeof body.gbStop === "boolean";
+    case "ocppmode": return validOcppMode(body.ocppMode);
     default: return body[key] !== undefined && body[key] !== null;
   }
 }
@@ -163,6 +172,7 @@ export function blankBody() {
     scrTheme: null,         /* 屏幕颜色 0–6（scrtheme.js），从 2.8.0 起的桩上读到才有 */
     phase: null,            /* 相位 0 单相、1 三相（phase.js） */
     gbStop: null,           /* 严格模式 true / false（gbstop.js），桩支持才有 */
+    ocppMode: null,         /* OCPP 默认系统 "default" / 自定义 "custom"（ocpp-mode.js），桩支持才有 */
   };
 }
 
@@ -585,6 +595,8 @@ export function readPlan(key) {
           readStep("OCPPGET", (line) => line.indexOf("OCPP ") === 0, parseOcppUrl),
         ],
       };
+    case "ocppmode":
+      return { list: [readStep("OCPPMODEGET", acceptOcppModeGet, takeOcppModeGet)] };
     case "apn":
       return { list: [readStep("APNGET", (line) => line.indexOf("ACK APN ") === 0, parseApnLine)] };
     case "lte":
@@ -687,6 +699,13 @@ export function writePlan(key, body, opts) {
       return netCommand(body);
     case "ocpp":
       return ocppCommand(body);
+    case "ocppmode": {
+      const command = ocppModeCommand(body.ocppMode);
+      if (!command) return { error: "这份配置里没有这一项" };
+      return {
+        list: [{ command, accept: acceptOcppModeSet, ok: ocppModeSetOk, reason: ackReason }],
+      };
+    }
     case "apn":
       if (!body.apn) return { error: "这份配置里没有这一项" };
       if (!validApn(body.apn)) {
@@ -778,6 +797,8 @@ export function sameSection(key, want, got) {
       if (!String(want.ocpp.url || "")) return true;
       return String(want.ocpp.url) === String(got.ocpp.url || "");
     }
+    case "ocppmode":
+      return validOcppMode(want.ocppMode) && want.ocppMode === got.ocppMode;
     case "apn":
       return !!want.apn && !!got.apn && Number(want.apn.proto) === Number(got.apn.proto) &&
         String(want.apn.apn || "") === String(got.apn.apn || "") &&
@@ -848,6 +869,7 @@ export function bodyProblem(body) {
   if (!absent(body.scrTheme) && !validScrTheme(body.scrTheme)) return sectionName("scrtheme");
   if (!absent(body.phase) && !validPhase(body.phase)) return sectionName("phase");
   if (!absent(body.gbStop) && typeof body.gbStop !== "boolean") return sectionName("gbstop");
+  if (!absent(body.ocppMode) && !validOcppMode(body.ocppMode)) return sectionName("ocppmode");
   return "";
 }
 

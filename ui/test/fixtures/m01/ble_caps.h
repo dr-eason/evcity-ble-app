@@ -25,6 +25,9 @@
 #define BLE_CAP_SNAPSHOT        10u  /* 1.3.2 SNAPGET / ACK SNAP */
 #define BLE_CAP_WSCAN_ANYTIME   11u  /* 1.3.2 WiFi 开关关着也能 WSCAN，先回 ACK 再扫 */
 #define BLE_CAP_AP_HEX          12u  /* 1.3.2 AP <信号>⇥<热点名十六进制> */
+#define BLE_CAP_WIFI_IP         13u  /* 3.05.00 WIPGET / WIPSET：WiFi 的 IP 设置（DHCP / 手动） */
+#define BLE_CAP_OCPP_MODE       14u  /* 3.05.00 OCPPMODEGET / OCPPMODESET：OCPP 默认系统 / 自定义（固件 3.05.01 起才有；
+                                      * since 只给没有能力位的老固件用，不能晚于 App 3.05） */
 
 /* 这一版固件有的全部能力。 */
 #define BLE_CAPS  ((1uL << BLE_CAP_PORTS_X) | (1uL << BLE_CAP_PAY_INFO) | (1uL << BLE_CAP_PAY_RULES) | \
@@ -32,6 +35,7 @@
                    (1uL << BLE_CAP_AUTH_GATE) | (1uL << BLE_CAP_WRITE_QUOTA) |                       \
                    (1uL << BLE_CAP_OCPP_WSS) | (1uL << BLE_CAP_ADV_DIAG) |                           \
                    (1uL << BLE_CAP_PAY_HOLD) | (1uL << BLE_CAP_SNAPSHOT) |                           \
-                   (1uL << BLE_CAP_WSCAN_ANYTIME) | (1uL << BLE_CAP_AP_HEX))
+                   (1uL << BLE_CAP_WSCAN_ANYTIME) | (1uL << BLE_CAP_AP_HEX) |                       \
+                   (1uL << BLE_CAP_WIFI_IP) | (1uL << BLE_CAP_OCPP_MODE))
 
 #endif /* BLE_CAPS_H */

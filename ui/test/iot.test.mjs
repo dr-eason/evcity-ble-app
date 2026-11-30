@@ -1,0 +1,503 @@
+/* 联网充电桩（AC-69，src/iot.js、IotPile.vue、扫描页）：
+ *   一、SN 和已添加的列表（存取、去重、删除、坏数据）；和蓝牙扫描列表互不相干。
+ *   二、请求体（只用到的五条命令）。
+ *   三、响应解析：2026-11-30 用只读命令探测到的真样子（值是编的），也认 { code, data } / { cmd, payload } /
+ *       直接对象；坏包、离线、多枪、交易号（没在充时平台留着上一单的号，不能拿去停）。
+ *   四、原生桥：老壳子 → unsupported；地址不在白名单 → blocked；按 id 对回调；超时。
+ *   五、三处白名单一致（iot.js、Android、iOS），明文例外只开这两个主机。
+ *   六、12 种语言；页面上用到的中文都有译文。 */
+import test, { mock } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  IOT_API_ALLOWED, IOT_API_BASE, IOT_MAX_PILES, IOT_POLL_MS, IOT_SN_LEN, IOT_STORE_KEY, addPile, canStart, canStop, cleanSn, failText, fmtDuration,
+  fmtEnergy, fmtPower, gunsOf, iotPost, iotTime, iotUrlAllowed, listBadge, loadPiles, normalPiles, onlineStates, parseAction,
+  parseGun, parseInfo, parseOnline, removePile, reqGun, reqInfo, reqOnline, reqStart, reqStop, savePiles, statusText, storedSn, unwrap,
+} from "../src/iot.js";
+import { IOT_KEYS, IOT_LANGS, IOT_ROWS, iotPacks } from "../src/packs-iot.js";
+import { mountShell, textOf } from "./helpers/mount-shell.mjs";
+import { languages, translate } from "../src/i18n.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const ui = (path) => readFileSync(resolve(here, "..", path), "utf8");
+function repo(path) {
+  const full = resolve(here, "../../..", path);
+  return existsSync(full) ? readFileSync(full, "utf8") : null;
+}
+
+/* ---- 一 ---- */
+function memStore() {
+  const data = {};
+  return {
+    data,
+    getItem: (k) => (k in data ? data[k] : null),
+    setItem: (k, v) => { data[k] = String(v); },
+  };
+}
+
+test("SN（t436u）：正好 6 位英文字母或数字；只去首尾空白，不改大小写，不剥也不加 EVC_ / EVCM_", () => {
+  assert.equal(IOT_SN_LEN, 6);
+  assert.equal(cleanSn("  A1B2C3 \n"), "A1B2C3");
+  assert.equal(cleanSn("019282"), "019282");
+  assert.equal(cleanSn("b60007"), "b60007", "不改大小写");
+  /* 粘了整段广播名：按“不是 6 位”不收，不偷偷剥成 6 位。 */
+  for (const bad of ["EVC_A1B2C3", "EVCM_A1B2C3", "evc_a1b2c3", "A1B2C", "A1B2C3D", "A1 2C3", "A1_2C3", "桩1B2C3", "",
+    "   ", "TEST0003", "BK0452311150003", null, undefined]) assert.equal(cleanSn(bad), "", String(bad));
+  /* 早先存下的长短不一的条目照旧认（storedSn），不批量改写。 */
+  assert.equal(storedSn("EVC_A1B2C3"), "EVC_A1B2C3");
+  assert.equal(storedSn("BK0452311150003"), "BK0452311150003");
+  for (const bad of ["", "A B", "x".repeat(49), "桩1"]) assert.equal(storedSn(bad), "", bad);
+  /* 添加页：输入框 6 位、提示写 6 位、不再说“最长 48”。 */
+  const vue = ui("src/App.vue");
+  const add = vue.slice(vue.indexOf(`<section v-else-if="page === 'iotadd'"`), vue.indexOf(`<IotPile v-else-if`));
+  assert.match(add, /<input v-model="iotInput" class="field" maxlength="6"/);
+  assert.match(add, /t\('设备 SN（6 位）'\)/);
+  assert.ok(!/48/.test(add) && !/最长 48/.test(ui("src/iot.js")) && !/最长 48/.test(ui("src/packs-iot.js")));
+  /* 发 API 用的就是列表里的 sn，iot.js / remote-fw.js 不拼前缀。 */
+  for (const file of ["src/iot.js", "src/remote-fw.js", "src/IotPile.vue"]) {
+    const code = ui(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
+    assert.ok(!/["'`]EVCM?_["'`]\s*\+|\+\s*["'`]EVCM?_/.test(code), file + " 不拼 EVC_ / EVCM_");
+  }
+});
+
+test("已添加的列表：加、重复、删除、上限；存进 localStorage，重开还在；坏数据不崩", () => {
+  let got = addPile([], " B60007 ", 1000);
+  assert.deepEqual(got, { list: [{ sn: "B60007", addedAt: 1000 }], error: "" });
+  got = addPile(got.list, "B60007", 2000);
+  assert.equal(got.error, "这个 SN 已经在列表里");
+  assert.equal(got.list.length, 1);
+  assert.equal(addPile(got.list, "a b", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
+  assert.equal(addPile(got.list, "EVC_A1B2C3", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
+  got = addPile(got.list, "A1B2C3", 3000);
+  assert.deepEqual(got.list.map((x) => x.sn), ["B60007", "A1B2C3"]);
+  const store = memStore();
+  assert.ok(savePiles(store, got.list));
+  assert.deepEqual(JSON.parse(store.data[IOT_STORE_KEY]), got.list);
+  assert.deepEqual(loadPiles(store), got.list, "App 重启后读回来一样");
+  assert.deepEqual(removePile(got.list, "B60007").map((x) => x.sn), ["A1B2C3"]);
+  /* 6 位规则以前存下的条目（带前缀的、长的）：读出来照旧在，不改写。 */
+  store.data[IOT_STORE_KEY] = JSON.stringify([{ sn: "EVC_A1B2C3", addedAt: 5 }, { sn: "TEST0003", addedAt: 6 }, { sn: "A1B2C3" }]);
+  assert.deepEqual(loadPiles(store).map((x) => x.sn), ["EVC_A1B2C3", "TEST0003", "A1B2C3"]);
+  /* 坏的存储内容：不崩，坏条目丢掉。 */
+  store.data[IOT_STORE_KEY] = "{not json";
+  assert.deepEqual(loadPiles(store), []);
+  store.data[IOT_STORE_KEY] = JSON.stringify([{ sn: "A1" }, { sn: "A1" }, { sn: "" }, "B2", 5, null, { sn: "C 3" }]);
+  assert.deepEqual(loadPiles(store).map((x) => x.sn), ["A1", "B2"]);
+  assert.deepEqual(loadPiles(null), []);
+  let many = [];
+  for (let i = 0; i < IOT_MAX_PILES; i++) many = addPile(many, "SN" + String(i).padStart(4, "0"), i).list;
+  assert.equal(many.length, IOT_MAX_PILES);
+  assert.equal(addPile(many, "ZZ9Z01", 1).error, "最多添加 50 台");
+});
+
+test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡接在下面，同一个 scan-list；联网卡不进 scan-list.js 的排序；添加按钮在底部", () => {
+  const vue = ui("src/App.vue");
+  const scan = vue.slice(vue.indexOf(`<section v-if="page === 'scan'"`), vue.indexOf(`<section v-else-if="page === 'iotadd'"`));
+  const listStart = scan.indexOf('<div class="scan-list"');
+  const iotAt = scan.indexOf('v-for="item in iotRows"');
+  const bleAt = scan.indexOf('v-for="item in scanRows"');
+  const emptyAt = scan.indexOf("t('附近还没有名为 EVC 的充电桩')");
+  const dockStart = scan.indexOf('<div class="scan-dock">');
+  const addAt = scan.indexOf('@click="openIotAdd"');
+  /* 一个列表：联网卡（最上面）、蓝牙卡、空列表提示都在 scan-list 里；添加按钮在底部按钮区，不在列表里。 */
+  assert.ok(listStart > 0 && listStart < iotAt && iotAt < bleAt && bleAt < emptyAt && emptyAt < dockStart && dockStart < addAt,
+    [listStart, iotAt, bleAt, emptyAt, dockStart, addAt].join(","));
+  assert.equal((scan.match(/class="scan-list"/g) || []).length, 1, "只有一个列表");
+  assert.ok(!/scan-scroll|iot-list|group-title/.test(scan), "没有第二个滚动区、没有小节标题");
+  assert.ok(!scan.includes("附近的蓝牙充电桩"));
+  /* 两种卡同一套样式；联网卡用小标「联网充电桩」和在线 / 离线徽章区分。 */
+  assert.match(scan, /<button v-for="item in iotRows" :key="'iot-' \+ item\.sn" class="card device pile iot-row" @click="openIot\(item\.sn\)">/);
+  assert.match(scan, /<button v-for="item in scanRows" :key="item\.addr" class="card device pile"/);
+  const iotCard = scan.slice(iotAt, bleAt);
+  assert.match(iotCard, /<strong dir="ltr">\{\{ item\.sn \}\}<\/strong>\s*<b class="kind">\{\{ t\('联网充电桩'\) \}\}<\/b>/);
+  assert.match(iotCard, /<em class="iot-badge" :class="'iot-' \+ item\.kind">/);
+  assert.ok(!iotCard.includes("scanRows") && !scan.slice(bleAt, dockStart).includes("iotRows"));
+  /* AC-70 的别名只在蓝牙卡上。 */
+  assert.ok(scan.slice(bleAt, dockStart).includes("shownName(item).name"));
+  /* 底部：主按钮通栏，添加和「没搜到，关闭重试」并排。 */
+  const dock = scan.slice(dockStart);
+  assert.match(dock, /<div class="scan-main"><button class="go" @click="scan">/);
+  assert.match(dock, /<button class="ghost scan-two" @click="openIotAdd">\{\{ t\('添加联网充电桩'\) \}\}<\/button>\s*<button class="ghost scan-two" @click="restartApp">/);
+  assert.match(vue, /\.scan-dock \{ flex: none; display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
+  /* 列表底下留空，最后一张卡不被底部按钮区挡住；卡片不被压扁。 */
+  assert.match(vue, /\.scan-list \{ padding-bottom: 16px;/);
+  assert.match(vue, /\.scan-list > \.card \{ flex: none; \}/);
+  assert.ok(!/iot/i.test(ui("src/scan-list.js")), "scan-list.js 不认识联网桩");
+  assert.ok(!/scanList\.\w+\([^)]*iot/i.test(vue), "联网桩不交给 scanList");
+  assert.match(vue, /t\('添加联网充电桩'\)/);
+  assert.match(vue, /<IotPile v-else-if="page === 'iot'/);
+  /* 返回键、系统返回都回扫描页。 */
+  assert.match(vue, /if \(page\.value === "iot" \|\| page\.value === "iotadd"\) \{\s*leaveIot\(\);/);
+  assert.ok(vue.includes("t('通讯协议')"), "「通讯协议」不能改回去");
+});
+
+/* ---- 二 ---- */
+test("请求体：只用到的五条命令，{ cmd, data }", () => {
+  assert.deepEqual(JSON.parse(reqOnline([{ sn: "A1" }, "B2"])), { cmd: "GetClientListOnline", data: { snList: ["A1", "B2"] } });
+  assert.deepEqual(JSON.parse(reqInfo("A1")), { cmd: "GetClientInfo", data: { sn: "A1" } });
+  assert.deepEqual(JSON.parse(reqGun("A1", "2")), { cmd: "GetClientGunInfo", data: { sn: "A1", connectorId: 2 } });
+  assert.deepEqual(JSON.parse(reqStart("A1", 1)), { cmd: "RemoteStartTransaction", data: { sn: "A1", connectorId: 1 } });
+  assert.deepEqual(JSON.parse(reqStop("A1", 201523620, 1)),
+    { cmd: "RemoteStopTransaction", data: { sn: "A1", transactionId: 201523620, connectorId: 1 } });
+  /* 不发明鉴权：请求体里没有 token / password / key。 */
+  for (const body of [reqOnline(["A1"]), reqInfo("A1"), reqStart("A1", 1), reqStop("A1", 5, 1)]) {
+    assert.ok(!/token|password|apikey|secret/i.test(body), body);
+  }
+  /* 源码里也只有这五条命令，两路的 Bk*、预约、固件、复位都没有。 */
+  const src = ui("src/iot.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  const cmds = [...src.matchAll(/iotBody\("([A-Za-z]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(cmds, ["GetClientGunInfo", "GetClientInfo", "GetClientListOnline", "RemoteStartTransaction", "RemoteStopTransaction"]);
+});
+
+/* ---- 三 ---- */
+const OFFLINE = JSON.stringify({ success: true, message: "获取成功", data: { online: false, sn: "JY001" } });
+const ONLINE_LIST = JSON.stringify({ success: true, message: "获取成功", data: [
+  { gunList: [], online: false, sn: "B60008" },
+  { gunList: [{ connectorId: 1, errorCode: "NoError", status: "Charging" }], online: true, sn: "A1" },
+] });
+function infoWith(gunList, extra) {
+  return JSON.stringify({ success: true, message: "获取成功", data: Object.assign({
+    firmware_main: "", guns: gunList.length, iccid: "", model: "EVC", online: true, onlineTime: "2026-11-30 08:00:00",
+    signal: 0, sn: "A1", gunList,
+  }, extra || {}) });
+}
+const METER = { time: 1796051295, soc: "89", voltage: "401.8", voltageL1: null, current: "44.2", currentL1: null,
+  powerUsed: "39080", powerActive: "17742.28", temperature: null, paidAmount: "0" };
+const CHARGING_GUN = { connectorId: 1, status: "Charging", errorCode: "NoError", updateTime: "2026-11-30 08:10:00",
+  chargingStep: 0, firmwareVersion: 0, load_count: 0,
+  orderInfo: { isCharging: true, transactionId: 201523620, idTag: "X", timestamp: "2026-11-30T08:00:00Z", meterValues: [], curr_meter_values: METER } };
+const IDLE_STALE_GUN = { connectorId: 2, status: "Available", errorCode: "NoError", updateTime: "",
+  orderInfo: { isCharging: false, transactionId: 201523600, idTag: "", timestamp: "", meterValues: [], curr_meter_values: {
+    time: null, soc: null, voltage: null, current: null, powerUsed: null, powerActive: null } } };
+
+test("包络：{ success, message, data } / { code, data } / { cmd, payload } / 直接对象；坏 JSON 不崩", () => {
+  assert.deepEqual(unwrap(OFFLINE), { ok: true, message: "获取成功", data: { online: false, sn: "JY001" } });
+  assert.equal(unwrap(JSON.stringify({ success: false, message: "设备不存在", data: null })).ok, false);
+  assert.deepEqual(unwrap(JSON.stringify({ code: 0, msg: "ok", data: { sn: "A" } })), { ok: true, message: "ok", data: { sn: "A" } });
+  assert.equal(unwrap(JSON.stringify({ code: 500, msg: "err" })).ok, false);
+  assert.deepEqual(unwrap(JSON.stringify({ cmd: "StartChargeResponse", payload: { connectorId: 1 } })).data, { connectorId: 1 });
+  assert.deepEqual(unwrap(JSON.stringify({ sn: "A", online: true })).data, { sn: "A", online: true });
+  assert.equal(unwrap("<html>502</html>").bad, true);
+  assert.equal(unwrap("").bad, true);
+  assert.equal(unwrap("null").bad, true);
+});
+
+test("在线列表：GetClientListOnline 的样子；列表里没有的算离线；坏包是 null（不当成离线）", () => {
+  const map = parseOnline(ONLINE_LIST);
+  assert.equal(map.get("A1").online, true);
+  assert.equal(map.get("B60008").online, false);
+  assert.equal(map.get("A1").guns[0].status, "Charging");
+  assert.equal(parseOnline("oops"), null);
+  assert.equal(parseOnline(JSON.stringify({ success: false, message: "x" })), null);
+  /* 别的写法：{ data: { list: [...] } }、Online: 1。 */
+  const other = parseOnline(JSON.stringify({ code: 200, data: { list: [{ SN: "Z9", Online: 1 }] } }));
+  assert.equal(other.get("Z9").online, true);
+  const states = onlineStates([{ sn: "A1" }, { sn: "B60008" }, { sn: "NEW1" }], { status: 200, body: ONLINE_LIST, error: "" });
+  assert.deepEqual(states, { A1: { online: true }, B60008: { online: false }, NEW1: { online: false } });
+  assert.deepEqual(onlineStates([{ sn: "A1" }], { status: 0, body: "", error: "network" }), { A1: "error" });
+  assert.deepEqual(onlineStates([{ sn: "A1" }], { status: 0, body: "", error: "unsupported" }), { A1: "unsupported" });
+  assert.deepEqual(onlineStates([{ sn: "A1" }], { status: 200, body: "<html>", error: "" }), { A1: "error" });
+  assert.deepEqual(listBadge({ online: true }), { badge: "在线", kind: "on" });
+  assert.deepEqual(listBadge({ online: false }), { badge: "离线", kind: "off" });
+  assert.deepEqual(listBadge("error"), { badge: "查不到", kind: "off" });
+  assert.deepEqual(listBadge("unsupported"), { badge: "需要升级 APP", kind: "off" });
+  assert.deepEqual(listBadge(undefined), { badge: "查询中", kind: "busy" });
+});
+
+test("实时信息：离线、在充（数是字符串）、空闲但平台留着上一单的交易号、多枪、坏包", () => {
+  const off = parseInfo(OFFLINE, "JY001");
+  assert.equal(off.online, false);
+  assert.equal(off.gunCount, 0);
+  assert.equal(gunsOf(off).length, 1, "单枪默认 connector 1");
+  assert.equal(canStart(off.online, gunsOf(off)[0]), false, "离线不能开始");
+
+  const info = parseInfo(infoWith([CHARGING_GUN, IDLE_STALE_GUN]), "A1");
+  assert.equal(info.online, true);
+  assert.equal(info.gunCount, 2);
+  const [g1, g2] = gunsOf(info);
+  assert.equal(g1.charging, true);
+  assert.equal(g1.transactionId, 201523620);
+  assert.equal(g1.voltage, 401.8);
+  assert.equal(g1.current, 44.2);
+  assert.equal(g1.energyWh, 39080);
+  assert.equal(g1.powerW, 17742.28);
+  assert.equal(g1.soc, 89);
+  assert.equal(g1.startedAt, Date.parse("2026-11-30T08:00:00Z"));
+  assert.ok(canStop(true, g1) && !canStart(true, g1));
+  assert.equal(g2.charging, false);
+  assert.equal(g2.transactionId, 201523600, "平台留着上一单的号");
+  assert.ok(canStart(true, g2));
+  assert.equal(canStop(true, g2), false, "没在充：不能拿上一单的号去停");
+  assert.equal(canStop(false, g1), false, "离线：停也不能点");
+  assert.equal(fmtEnergy(g1.energyWh), "39.08 kWh");
+  assert.equal(fmtPower(g1.powerW), "17.74 kW");
+  assert.equal(fmtPower(null), "—");
+  assert.equal(fmtDuration(g1.startedAt, g1.startedAt + 3723000), "01:02:03");
+  assert.equal(statusText("Charging"), "充电中");
+  assert.equal(statusText("Weird"), "Weird");
+
+  /* 报了 2 把枪、gunList 只有 1 把：补上第 2 把（空的），可以选。 */
+  const partial = parseInfo(infoWith([CHARGING_GUN], { guns: 2 }), "A1");
+  assert.deepEqual(gunsOf(partial).map((g) => g.connectorId), [1, 2]);
+  /* 故障、不可用的枪不能开始。 */
+  assert.equal(canStart(true, Object.assign({}, g2, { status: "Faulted" })), false);
+  assert.equal(canStart(true, Object.assign({}, g2, { status: "Unavailable" })), false);
+
+  assert.deepEqual(parseInfo("<html>", "A1"), { error: "bad" });
+  assert.deepEqual(parseInfo(JSON.stringify({ success: false, message: "设备不存在" }), "A1"), { error: "server", message: "设备不存在" });
+  assert.deepEqual(parseInfo(JSON.stringify({ success: true, data: { sn: "OTHER", online: true } }), "A1"), { error: "bad" });
+  assert.deepEqual(parseInfo(JSON.stringify({ success: true, data: "x" }), "A1"), { error: "bad" });
+});
+
+test("一把枪：GetClientGunInfo 的样子（meterValues 是对象）；时间写法", () => {
+  const gun = parseGun(JSON.stringify({ success: true, message: "获取成功", data: {
+    connectorId: 1, errorCode: "NoError", online: true, sn: "A1", status: "Charging",
+    orderInfo: { chargingStep: false, idTag: "X", timestamp: "2026-11-30 08:00:00", transactionId: 7, meterValues: METER },
+  } }));
+  assert.equal(gun.online, true);
+  assert.equal(gun.charging, true, "没有 isCharging 时按状态 Charging 算");
+  assert.equal(gun.transactionId, 7);
+  assert.equal(gun.voltage, 401.8);
+  assert.deepEqual(parseGun(JSON.stringify({ success: true, data: { online: false, sn: "JY001" } })), { error: "bad" });
+  assert.equal(iotTime(1796051295), 1796051295000);
+  assert.equal(iotTime(1796051295000), 1796051295000);
+  assert.equal(iotTime("2026-11-30 08:00:00"), Date.parse("2026-11-30T08:00:00Z"));
+  assert.equal(iotTime(""), null);
+  assert.equal(iotTime("not a time"), null);
+});
+
+test("开始 / 停止的应答：受理了算 ok；Rejected、success false、坏包都不算", () => {
+  assert.deepEqual(parseAction(JSON.stringify({ success: true, message: "发送成功", data: null })), { ok: true, message: "发送成功" });
+  assert.deepEqual(parseAction(JSON.stringify({ success: true, message: "", data: { status: "Accepted" } })), { ok: true, message: "" });
+  assert.equal(parseAction(JSON.stringify({ success: true, data: { status: "Rejected" } })).ok, false);
+  assert.deepEqual(parseAction(JSON.stringify({ success: false, message: "设备离线" })), { ok: false, message: "设备离线" });
+  assert.equal(parseAction("x").bad, true);
+});
+
+/* ---- 四 ---- */
+function fakeWin(handler) {
+  const calls = [];
+  const win = { EVC: { iotPost(id, url, body) { calls.push({ id, url, body }); if (handler) handler(win, id, url, body); } } };
+  return { win, calls };
+}
+
+test("桥：老壳子 unsupported；白名单外 blocked（不交给原生）；按 id 对回调", async () => {
+  assert.deepEqual(await iotPost(IOT_API_BASE, reqInfo("A1"), { win: {} }), { status: 0, body: "", error: "unsupported" });
+  assert.equal(failText({ status: 0, error: "unsupported" }), "当前 APP 版本不支持联网充电桩，请升级 APP");
+  const { win, calls } = fakeWin((w, id) => setTimeout(() => w.__evcIot.done(id, 200, OFFLINE, ""), 1));
+  assert.deepEqual(await iotPost("http://evil.example/api", "{}", { win }), { status: 0, body: "", error: "blocked" });
+  assert.equal(calls.length, 0);
+  const result = await iotPost(IOT_API_BASE, reqInfo("JY001"), { win });
+  assert.deepEqual(result, { status: 200, body: OFFLINE, error: "" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, IOT_API_BASE);
+  assert.equal(failText(result), "");
+  /* 迟到、对不上的回调不出错。 */
+  win.__evcIot.done("nobody", 200, "", "");
+  /* 两条同时：各回各的。 */
+  const { win: w2 } = fakeWin((w, id, url, body) => setTimeout(() => w.__evcIot.done(id, 200, body, ""), body.length % 3));
+  const [a, b] = await Promise.all([iotPost(IOT_API_BASE, reqInfo("A"), { win: w2 }), iotPost(IOT_API_BASE, reqInfo("BB"), { win: w2 })]);
+  assert.equal(JSON.parse(a.body).data.sn, "A");
+  assert.equal(JSON.parse(b.body).data.sn, "BB");
+  assert.equal(failText({ status: 500, error: "" }), "服务器返回错误 {code}");
+  assert.equal(failText({ status: 0, error: "network" }), "无法连接服务器，请检查手机网络后重试");
+  assert.equal(failText({ status: 0, error: "timeout" }), "服务器没有应答，请稍后重试");
+  assert.equal(failText({ status: 0, error: "blocked" }), "这个服务器地址不在 APP 允许的范围内");
+});
+
+test("桥：原生一直不回 → 超时", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { win } = fakeWin(null);
+  const job = iotPost(IOT_API_BASE, reqInfo("A1"), { win, timeoutMs: 1000 });
+  t.mock.timers.tick(1001);
+  assert.deepEqual(await job, { status: 0, body: "", error: "timeout" });
+});
+
+/* ---- 五 ---- */
+test("基址只有用户指定的 http://ocpp.evcity.cc:8896/api；三处白名单一致；明文例外只多 ocpp.evcity.cc", () => {
+  assert.equal(IOT_API_BASE, "http://ocpp.evcity.cc:8896/api");
+  assert.deepEqual([...IOT_API_ALLOWED], ["http://ocpp.evcity.cc:8896/api"]);
+  assert.ok(iotUrlAllowed(IOT_API_BASE));
+  /* 文档里别的主机、默认 OCPP 的 8899、固件服务器都不许当接口用。 */
+  for (const bad of ["http://ocpp.evcity.cc:8896/api/", "https://ocpp.evcity.cc:8896/api", "http://ocpp.evcity.cc:8899/api",
+    "http://home.iot.evc.hk:8716/api", "http://iot.cn.gcss.hk:8846/api", "https://iot.cn.gcss.hk/api",
+    "https://iot.global.gcss.hk/api", "http://47.243.95.169:9806/api", "http://ftp.evcity.cc:8088/files/AC06/"]) {
+    assert.equal(iotUrlAllowed(bad), false, bad);
+  }
+  const src = ui("src/iot.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(!/gcss\.hk|evc\.hk|47\.243\.95\.169/.test(src), "代码里不再出现文档里别的主机");
+  const java = repo("APP/android/src/com/evcity/acv2/MainActivity.java");
+  if (java) {
+    const block = java.slice(java.indexOf("static final String[] IOT_ALLOWED"), java.indexOf("};", java.indexOf("static final String[] IOT_ALLOWED")));
+    assert.deepEqual([...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...IOT_API_ALLOWED]);
+    assert.match(java, /@JavascriptInterface\s+public void iotPost\(String id, final String url, final String json\)/);
+    const nsc = repo("APP/android/res/xml/network_security_config.xml");
+    assert.deepEqual([...nsc.matchAll(/<domain includeSubdomains="false">([^<]+)<\/domain>/g)].map((m) => m[1]),
+      ["ftp.evcity.cc", "ocpp.evcity.cc"], "明文例外：文件站和远程 OCPP 接口两个主机");
+    assert.ok(!/<base-config[^>]*cleartextTrafficPermitted="true"/.test(nsc), "不能整个放开明文");
+  }
+  const swift = repo("APP/ios/Core/Sources/EVCCore/Bridge.swift") || ui("../ios/Core/Sources/EVCCore/Bridge.swift");
+  const rules = swift.slice(swift.indexOf("public enum IotRules"), swift.indexOf("]", swift.indexOf("public enum IotRules")));
+  assert.deepEqual([...rules.matchAll(/"([^"]+)"/g)].map((m) => m[1]), [...IOT_API_ALLOWED]);
+  assert.match(swift, /parts\.port == 8896/);
+  assert.match(swift, /case "iotPost":/);
+  const shim = ui("../ios/App/Resources/Bridge/evc-shim.js");
+  assert.match(shim, /iotPost: function \(id, url, json\) \{\s*post\("iotPost"/);
+  const plist = ui("../ios/App/Resources/Info.plist");
+  const ats = plist.slice(plist.indexOf("<key>NSAppTransportSecurity</key>"), plist.indexOf("<key>NSBluetoothAlwaysUsageDescription</key>"));
+  assert.deepEqual([...ats.matchAll(/<key>([a-z.]+\.[a-z]+)<\/key>/g)].map((m) => m[1]), ["ftp.evcity.cc", "ocpp.evcity.cc"]);
+  assert.ok(!plist.includes("NSAllowsArbitraryLoads"), "不能打开任意明文");
+});
+
+/* ---- 六 ---- */
+test("12 种语言配齐；页面和 iot.js 里用到的中文都有译文", () => {
+  const langs = languages.map((item) => item.code || item.id || item).filter((code) => code !== "zh");
+  for (const row of IOT_ROWS) assert.equal(row.length, IOT_LANGS.length + 1, row[0]);
+  const used = new Set();
+  const CJK = /[一-鿿]/;
+  const pile = ui("src/IotPile.vue");
+  for (const m of pile.matchAll(/\bt\('([^']+)'/g)) if (CJK.test(m[1])) used.add(m[1]);
+  for (const m of pile.slice(pile.indexOf("<script")).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/"([^"\n]+)"/g)) {
+    if (CJK.test(m[1])) used.add(m[1]);
+  }
+  const lib = ui("src/iot.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of lib.matchAll(/"([^"\n]+)"/g)) if (CJK.test(m[1])) used.add(m[1]);
+  const vue = ui("src/App.vue");
+  const scanPart = vue.slice(vue.indexOf(`<section v-if="page === 'scan'"`), vue.indexOf(`<section v-else-if="page === 'iotadd'"`));
+  const iotPart = scanPart.slice(scanPart.indexOf('v-for="item in iotRows"'), scanPart.indexOf('v-for="item in scanRows"')) +
+    vue.slice(vue.indexOf('<section v-else-if="page === \'iotadd\'"'), vue.indexOf('<section v-else-if="page === \'charge\'"'));
+  for (const m of iotPart.matchAll(/\bt\('([^']+)'/g)) if (CJK.test(m[1])) used.add(m[1]);
+  for (const key of ["添加联网充电桩", "联网充电桩"]) used.add(key);
+  assert.ok(used.size > 30, String(used.size));
+  for (const key of used) assert.ok(IOT_KEYS.includes(key), "packs-iot.js 里没有：" + key);
+  for (const lang of IOT_LANGS) {
+    assert.ok(langs.includes(lang), lang);
+    for (const key of IOT_KEYS) {
+      assert.ok(iotPacks[lang][key], lang + " " + key);
+      /* 有的语言写法和中文一样（日文的「保存」「故障」）：表里写着就算有译文。 */
+      if (iotPacks[lang][key] === key) continue;
+      assert.notEqual(translate(lang, key), key, "没有译文：" + lang + " " + key);
+    }
+  }
+});
+
+test("t434u：在线页不再写「不用蓝牙。每 5 秒刷新一次」，表里也没有这条；仍每 IOT_POLL_MS 刷新", () => {
+  const pile = ui("src/IotPile.vue");
+  const gone = "联网充电桩通过服务器控制，不用蓝牙。每 5 秒刷新一次";
+  assert.ok(!pile.includes(gone) && !ui("src/packs-iot.js").includes(gone) && !ui("src/App.vue").includes(gone));
+  assert.ok(!IOT_KEYS.includes(gone));
+  assert.match(pile, /setInterval\(refresh, IOT_POLL_MS\)/);
+  assert.equal(IOT_POLL_MS, 5000);
+});
+
+test("t435u：顶栏页标题（AC06、M01 共用 .sub）和在线页 SN 标题变小，长标题换行不裁；.state 不动", () => {
+  const vue = ui("src/App.vue");
+  const sub = /\n\.sub \{([^}]*)\}/.exec(vue);
+  assert.ok(sub, ".sub");
+  assert.match(sub[1], /font-size: 18px/);
+  assert.match(sub[1], /overflow-wrap: anywhere/);
+  assert.doesNotMatch(sub[1], /nowrap|ellipsis/);
+  assert.ok(!/\.sub \{/.test(ui("src/m01/M01App.vue")), "M01 不另写一份 .sub，和 AC06 一样大");
+  assert.match(ui("src/m01/M01App.vue"), /<p class="sub">/);
+  const title = /\.iot-pile \.iot-title \{([^}]*)\}/.exec(vue);
+  assert.match(title[1], /font-size: 20px/);
+  assert.match(title[1], /overflow-wrap: anywhere; word-break: break-all/);
+  assert.match(vue, /\n\.state \{ margin: 8px 0 0; font-size: 48px;/);
+});
+
+test("t439u：添加页次序；在线页分组、开始 / 停止并排、地址按 / 断行；不用虚线框", () => {
+  const vue = ui("src/App.vue");
+  assert.ok(!/\.iot-add \{/.test(vue) && !/border-style: dashed/.test(vue), "不用虚线框");
+  /* 添加页：错误提示紧跟输入框，说明两句。 */
+  const add = vue.slice(vue.indexOf(`<section v-else-if="page === 'iotadd'"`), vue.indexOf(`<IotPile v-else-if`));
+  assert.ok(add.indexOf('class="field"') < add.indexOf("iotAddWhy") && add.indexOf("iotAddWhy") < add.indexOf("不带前缀"));
+  assert.match(add, /placeholder="A1B2C3"/);
+  /* 在线页。 */
+  const pile = ui("src/IotPile.vue");
+  assert.match(pile, /<div class="pair">\s*<button class="go" :disabled="!startOk \|\| busy" @click="start">[^<]*<\/button>\s*<button class="ghost" :disabled="!stopOk \|\| busy" @click="stop">/);
+  assert.match(pile, /<p class="group-title">\{\{ t\('远程升级'\) \}\}<\/p>/);
+  assert.match(pile, /<button v-if="!askRemove" class="text alone"/);
+  assert.match(pile, /v-for="\(part, i\) in urlParts\(fwPick\.url\)" :key="i">\{\{ part \}\}<wbr><\/template>/);
+  const fwUrl = /\.iot-pile \.iot-fw-url \{([^}]*)\}/.exec(vue);
+  assert.ok(fwUrl && !/break-all/.test(fwUrl[1]) && /line-height: 1\.5/.test(fwUrl[1]));
+  assert.ok(!/class="go stop"/.test(pile) && !/\.iot-pile \.go\.stop/.test(vue));
+});
+
+
+/* ---- t442u：远程升级挪到在线桩页顶栏齿轮进去的设置子页 ---- */
+test("t442u：在线页没有远程升级；顶栏「返回」旁边一颗齿轮；子页是同一个 IotPile（view = settings）；返回回到在线页", () => {
+  const vue = ui("src/App.vue");
+  const head = vue.slice(vue.indexOf('<header class="top">'), vue.indexOf("</header>"));
+  assert.match(head, /<div v-else-if="page === 'iot'" class="top-acts">\s*(?:<!--[^]*?-->\s*)?<button class="top-gear" :aria-label="t\('设置'\)"[^>]*@click="openIotSet">/);
+  assert.match(head, /class="top-acts">[\s\S]*?<button class="text" @click="back">\{\{ t\('返回'\) \}\}<\/button>\s*<\/div>/, "齿轮旁边仍有返回");
+  /* 齿轮和底部标签栏「设置」是同一个图形。 */
+  const gearPath = /class="top-gear"[\s\S]*?<path fill="currentColor" d="([^"]+)"/.exec(head)[1];
+  assert.ok(vue.includes(`<path v-else fill="currentColor" d="${gearPath}"/>`));
+  assert.match(vue, /<IotPile v-else-if="page === 'iot' \|\| page === 'iotset'" :key="iotSn" :sn="iotSn" :t="t"\s*:view="page === 'iotset' \? 'settings' : 'main'" @remove="removeIot" \/>/);
+  assert.match(vue, /function back\(\) \{\s*if \(page\.value === "iotset"\) \{\s*page\.value = "iot";\s*return;\s*\}/);
+  assert.match(vue, /if \(page\.value === "iotset"\) return "设置";/);
+  assert.ok(!/tabBarOn[^\n]*iot/.test(vue), "在线页不加底部标签栏");
+  const pile = ui("src/IotPile.vue");
+  const tpl = pile.slice(0, pile.indexOf("<script"));
+  const mainStart = tpl.indexOf(`<template v-if="view !== 'settings'">`);
+  const setStart = tpl.indexOf("<template v-else>", mainStart);
+  assert.ok(mainStart > 0 && setStart > mainStart);
+  const main = tpl.slice(mainStart, setStart);
+  const set = tpl.slice(setStart);
+  for (const bit of ["CloudFw", "fwKind", "sendUpdate", "远程升级", "fileInput", "iot-sec"]) assert.ok(!main.includes(bit), "在线页不该有：" + bit);
+  for (const bit of ["@click=\"start\"", "@click=\"stop\"", "从列表删除", "times three"]) assert.ok(main.includes(bit), "在线页要有：" + bit);
+  for (const bit of ["<CloudFw v-if=\"fwKind\"", "@click=\"sendUpdate\"", "t('充电桩离线，不能远程升级')", "pickKind('ac06')", "pickKind('m01')", "urlParts(fwPick.url)"]) {
+    assert.ok(set.includes(bit), "子页要有：" + bit);
+  }
+  assert.ok(!set.includes("@click=\"start\"") && !set.includes("从列表删除"));
+  assert.match(pile, /view: \{ type: String, default: "main" \}/);
+});
+
+test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 / 停止）；轮询照常；返回回在线页，再返回回扫描页", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1700000000000 });
+  const posts = [];
+  const app = await mountShell({
+    store: { [IOT_STORE_KEY]: JSON.stringify([{ sn: "A1B2C3", addedAt: 1 }]) },
+    evc: {
+      iotPost(id, url, body) {
+        posts.push(JSON.parse(body).cmd);
+        const data = JSON.parse(body).cmd === "GetClientListOnline"
+          ? [{ sn: "A1B2C3", online: true }]
+          : { sn: "A1B2C3", online: true, guns: 1, gunList: [{ connectorId: 1, status: "Available", errorCode: "NoError" }] };
+        Promise.resolve().then(() => globalThis.__evcIot.done(id, 200, JSON.stringify({ success: true, data }), ""));
+      },
+    },
+  });
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  await flush();
+  app.click((n) => n.props.class && String(n.props.class).includes("iot-row"));
+  await flush();
+  assert.match(app.text(), /开始充电/);
+  assert.ok(!/远程升级/.test(app.text()), "在线页没有远程升级");
+  const gear = app.buttons((n) => n.props["aria-label"] === "设置");
+  assert.equal(gear.length, 1, "顶栏一颗齿轮");
+  assert.ok(app.buttons((n) => /返回/.test(textOf(n))).length >= 1);
+  const before = posts.filter((c) => c === "GetClientInfo").length;
+  gear[0].props.onClick({});
+  await flush();
+  assert.match(app.text(), /远程升级/);
+  assert.match(app.text(), /汽车桩 AC06/);
+  assert.ok(!/开始充电|从列表删除/.test(app.text()), "子页没有开始 / 停止、删除");
+  assert.match(app.text(), /A1B2C3/, "子页上也看得出是哪台桩");
+  /* 子页里 5 秒轮询照常。 */
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.ok(posts.filter((c) => c === "GetClientInfo").length > before, "进子页不停轮询");
+  /* 返回：先回在线页，再返回才回扫描页。 */
+  app.click("返回");
+  await flush();
+  assert.match(app.text(), /开始充电/);
+  assert.equal(app.buttons((n) => n.props["aria-label"] === "设置").length, 1);
+  app.click("返回");
+  await flush();
+  assert.match(app.text(), /添加联网充电桩/);
+  assert.equal(app.buttons((n) => n.props["aria-label"] === "设置").length, 0, "扫描页没有齿轮");
+  app.close();
+});

@@ -3,7 +3,11 @@
  * 和 AC06 的分开存（m01-oneclick / ac06-oneclick），记录里 model 是 "M01"，导出文件的类型是
  * evcity-m01-oneclick。导入时型号不是 M01 的整份不导入：AC06 的配置项（最大电流、即插即充、
  * 预约……）M01 没有，反过来也一样，下发了只会一项一项失败。
- * 读写桩的步骤还在 profile.js（从 M01 App 原样拷来）。主机测试在 test/m01-profile-file.test.mjs。 */
+ * 读写桩的步骤还在 profile.js（从 M01 App 原样拷来）。主机测试在 test/merge-profile.test.mjs 和
+ * test/m01-profile.test.mjs。
+ *
+ * 3.05 起 body.wifi 里可以多一个 ip（WiFi 的 IP 设置，见 profile.js 的 blankBody）。这是可选字段，
+ * 和 apn、plim、tz 一样不升 PROFILE_FORMAT：旧 App 导出的、没有这个字段的文件照样能导入。 */
 
 import { blankBody, cleanProfileName } from "./profile.js";
 
@@ -40,6 +44,16 @@ export function bodyOk(body) {
   for (const key of ["ocfw", "netstop", "wifi", "ocpp"]) {
     if (!obj(body[key]) || typeof body[key].on !== "boolean") return false;
   }
+  /* WiFi 的 IP 设置（3.05，可选）：有就要是 { mode: "dhcp" | "static", ip, mask, gw, dns }，四个地址是字符串。
+   * 地址对不对由下发时的 checkWifiIp 把关。 */
+  const ip = body.wifi.ip;
+  if (ip !== null && ip !== undefined) {
+    if (!obj(ip) || (ip.mode !== "dhcp" && ip.mode !== "static")) return false;
+    if (!["ip", "mask", "gw", "dns"].every((key) => ip[key] === undefined || typeof ip[key] === "string")) return false;
+  }
+  /* OCPP 服务器类型（3.05，可选）：有就要是 "default" 或 "custom"。 */
+  const mode = body.ocpp.mode;
+  if (mode !== null && mode !== undefined && mode !== "default" && mode !== "custom") return false;
   if (typeof body.tel !== "boolean") return false;
   return Object.keys(blank).every((key) => key in body || blank[key] === null);
 }

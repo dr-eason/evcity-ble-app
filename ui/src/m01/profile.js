@@ -4,6 +4,11 @@
  * 只有 M01 有的配置项。 */
 
 import { PARALLEL_MODES, PORT_COUNT, parallelPorts, parsePar, parseParSet, parsePay, parsePlim, parsePortAck, payCommand, plimCommand } from "./ports.js";
+import { checkWifiIp, parseWipLine, sameWifiIp, tidyWifiIp, wifiIpCommand } from "../wifi-ip.js";
+import {
+  OCPP_MODE_DEFAULT, acceptOcppModeGet, acceptOcppModeSet, ocppModeCommand, ocppModeSetOk, parseOcppModeLine,
+  validOcppMode,
+} from "../ocpp-mode.js";
 
 /* 固件有没有某项能力（fw-compat.js 的 supports 绑上这台桩）。不传就当什么都有。
  * 哪一项整项要哪种能力见 fw-compat.js 的 SECTION_NEEDS，由 App.vue 在跑之前判断、跳过；
@@ -60,7 +65,12 @@ export function blankBody() {
     ocfw: { on: false, text: "" },
     tel: false,
     netstop: { on: false, sec: 60 },
+    /* 3.05 起 wifi 里还可以有 ip：{ mode: "dhcp" | "static", ip, mask, gw, dns }（../wifi-ip.js 的
+     * 形状）。只有固件有 wifiIp 能力、读到了 WIPGET 才有；老固件读的、旧 App 存的备份没有，
+     * 下发时就不发 WIPSET，桩上原来的 IP 设置不动。见 readPlan / netCommand / sameSection。 */
     wifi: { on: false, ssid: "", pass: "" },
+    /* 3.05 起 ocpp 里还可以有 mode："default" | "custom"（../ocpp-mode.js）。只有固件有 ocppMode 能力、
+     * 读到了 OCPPMODEGET 才有；老固件读的、旧 App 存的备份没有，下发时不发 OCPPMODESET，桩上选定的不动。 */
     ocpp: { on: false, url: "" },
     apn: null,              /* 读到才有：{ proto, apn, user, pass } */
     tz: null,               /* 读到才有：相对 UTC 的分钟数 */
@@ -335,10 +345,40 @@ function parseWpass(line, body) {
   return validWifi(body.wifi);
 }
 
+/* WIPGET 的应答（3.05）："ACK WIP DHCP" 或 "ACK WIP STATIC <IP> <掩码> <网关> <DNS>"。
+ * 不认 "ACK WIPSET ..."。地址不合法的行认下来、算读取失败（不当成超时去重问）。 */
+function acceptWip(line) {
+  return /^ACK WIP (DHCP|STATIC)(\s|$)/.test(line);
+}
+
+function parseWip(line, body) {
+  const got = parseWipLine(line);
+  if (!got || got.kind !== "get") return false;
+  body.wifi.ip = tidyWifiIp(got.cfg);
+  return true;
+}
+
+/* 这份配置里有没有 IP 设置（3.05 起读的才有）。 */
+function hasWifiIp(body) {
+  return !!(body && body.wifi && body.wifi.ip && typeof body.wifi.ip === "object");
+}
+
 function parseOcppSwitch(line, body) {
   const matched = /^OCPPSW ([01])$/.exec(line.trim());
   if (!matched) return false;
   body.ocpp.on = matched[1] === "1";
+  return true;
+}
+
+/* 这份配置里有没有 OCPP 服务器类型（3.05 起、固件有 ocppMode 时读的才有）。 */
+function hasOcppMode(body) {
+  return !!(body && body.ocpp && validOcppMode(body.ocpp.mode));
+}
+
+function parseOcppMode(line, body) {
+  const got = parseOcppModeLine(line);
+  if (!got || got.kind !== "get") return false;
+  body.ocpp.mode = got.mode;
   return true;
 }
 
@@ -351,7 +391,10 @@ function parseOcppUrl(line, body) {
   return true;
 }
 
-export function readPlan(key) {
+/* can：这台桩有没有某项能力（同 writePlan）。和 writePlan 不同，不传时当老固件：读的时候
+ * 多发一条桩不认的命令会让整项读失败，所以 WIPGET 只在明确有 wifiIp 时发。 */
+export function readPlan(key, can) {
+  const has = typeof can === "function" ? can : () => false;
   switch (key) {
     case "safety":
       return { list: [readStep("CFGGET", (line) => line.indexOf("CFG ") === 0, parseSafety)] };
@@ -373,6 +416,8 @@ export function readPlan(key) {
           readStep("WIFISWGET", (line) => line.indexOf("WIFISW ") === 0, parseWifiSwitch),
           readStep("WCFGGET", (line) => line.indexOf("WCFG ") === 0, parseWcfg),
           readStep("WPASSGET", acceptWpass, parseWpass),
+          /* 3.05：WiFi 的 IP 设置。老固件不认 WIPGET（一声不吭），不发，这份配置里就没有 IP 设置。 */
+          ...(has("wifiIp") ? [readStep("WIPGET", acceptWip, parseWip)] : []),
         ],
       };
     case "ocpp":
@@ -380,6 +425,8 @@ export function readPlan(key) {
         list: [
           readStep("OCPPSWGET", (line) => line.indexOf("OCPPSW ") === 0, parseOcppSwitch),
           readStep("OCPPGET", (line) => line.indexOf("OCPP ") === 0, parseOcppUrl),
+          /* 3.05：服务器类型。老固件不认 OCPPMODEGET（一声不吭），不发，这份配置里就没有它。 */
+          ...(has("ocppMode") ? [readStep("OCPPMODEGET", acceptOcppModeGet, parseOcppMode)] : []),
         ],
       };
     case "apn":
@@ -426,12 +473,36 @@ function plimPlan(body) {
   return { list: body.plim.map((w, index) => plimStep(index + 1, w)) };
 }
 
-function netCommand(body) {
+/* WIPSET 的应答：ACK WIPSET OK | FAIL | AUTH | BUSY。 */
+function wipSetStep(command) {
+  return {
+    command,
+    accept: (line) => /^ACK WIPSET(\s|$)/.test(line),
+    ok: (line) => /^ACK WIPSET OK\s*$/.test(line),
+    reason: (line) => {
+      if (!line) return "回复超时";
+      return /^ACK WIPSET FAIL\s*$/.test(line) ? "充电桩没有收下这组设置，原来的设置没有改" : "充电桩没有接受";
+    },
+  };
+}
+
+function netCommand(body, can) {
   if (!body.wifi || !validWifi(body.wifi)) return { error: "名称或密码不能用，最长 32 字节" };
+  /* 这份配置带 IP 设置、固件也有这项时才发 WIPSET。填错了的整项不发（和热点名填错一样）。
+   * 没有 IP 设置（旧备份、老固件读的）或固件没有 wifiIp：不发，桩上的 IP 设置不动，不算失败。 */
+  let wip = null;
+  if (hasWifiIp(body) && can("wifiIp")) {
+    const bad = checkWifiIp(body.wifi.ip);
+    if (bad) return { error: bad.why };
+    wip = wifiIpCommand(body.wifi.ip);
+  }
   const list = [];
   const ssid = String(body.wifi.ssid || "");
   const pass = String(body.wifi.pass || "");
   if (ssid) list.push(ackStep("WSAVE\t" + ssid + "\t" + pass, "WSAVE"));
+  /* IP 设置放在打开 WiFi 之前：WIPSET 和 WSAVE 一样只存下来、约 5 秒后才按新设置重连，
+   * 随后的 WIFISWSET 打开时用的就是新 IP 设置。 */
+  if (wip) list.push(wipSetStep(wip));
   /* 打开并且刚保存过热点时，桩会等大约 5 秒再连接，这段时间把 OCPP 开关写完。 */
   list.push(ackStep("WIFISWSET\t" + (body.wifi.on ? "1" : "0"), "WIFISWSET"));
   return { list };
@@ -444,7 +515,18 @@ function ocppCommand(body, can) {
   /* 1.3.0 以前的固件不认 wss://：发下去也是 FAIL。不发，说清楚原因。 */
   if (/^wss:/i.test(url) && !can("ocppWss")) return { error: "wss", lack: "ocppWss" };
   const list = [];
+  /* 有地址：OCPPSET（桩切到自定义）。默认系统的备份里没有地址（OCPPGET 回 "-"），不为了“填上默认地址”发 OCPPSET。 */
   if (url) list.push(ackStep("OCPPSET\t" + url, "OCPPSET"));
+  /* 3.05：备份里有服务器类型、固件也认才发，排在地址后面（默认系统就切回去，存着的地址不清）。
+   * 旧备份没有：不发，桩上已经选定的不动。 */
+  if (hasOcppMode(body) && can("ocppMode")) {
+    list.push({
+      command: ocppModeCommand(body.ocpp.mode),
+      accept: acceptOcppModeSet,
+      ok: ocppModeSetOk,
+      reason: ackReason,
+    });
+  }
   list.push(ackStep("OCPPSWSET\t" + (body.ocpp.on ? "1" : "0"), "OCPPSWSET"));
   return { list };
 }
@@ -508,7 +590,7 @@ export function writePlan(key, body, can) {
       return { list: [ackStep("NETSTOPSET\t" + (body.netstop.on ? "1" : "0") + "\t" + sec, "NETSTOPSET")] };
     }
     case "net":
-      return netCommand(body);
+      return netCommand(body, has);
     case "ocpp":
       return ocppCommand(body, has);
     case "apn":
@@ -532,7 +614,8 @@ export function writePlan(key, body, can) {
 
 /* 下发后读回来核对。want 是手机上存的那份，got 是刚从桩里读回来的。
  * 只比这一项真正写下去的内容：热点名或平台地址是空的时候没有发保存命令，桩里原来
- * 的值不动，这时不比；老固件没有下发持续秒数（can("payHold") 为假），也不比。 */
+ * 的值不动，这时不比；老固件没有下发持续秒数（can("payHold") 为假），也不比；
+ * WiFi 的 IP 设置同理：配置里没有、或固件没有 wifiIp（没发 WIPSET）时不比。 */
 export function sameSection(key, want, got, can) {
   const has = typeof can === "function" ? can : allCaps;
   if (!want || !got) return false;
@@ -564,6 +647,8 @@ export function sameSection(key, want, got, can) {
     case "net": {
       if (!want.wifi || !got.wifi) return false;
       if (!!want.wifi.on !== !!got.wifi.on) return false;
+      /* IP 设置：配置里有、固件也有这项（下发了 WIPSET）时才比。 */
+      if (hasWifiIp(want) && has("wifiIp") && !(hasWifiIp(got) && sameWifiIp(want.wifi.ip, got.wifi.ip))) return false;
       if (!String(want.wifi.ssid || "")) return true;
       return String(want.wifi.ssid) === String(got.wifi.ssid || "") &&
         String(want.wifi.pass || "") === String(got.wifi.pass || "");
@@ -571,6 +656,10 @@ export function sameSection(key, want, got, can) {
     case "ocpp": {
       if (!want.ocpp || !got.ocpp) return false;
       if (!!want.ocpp.on !== !!got.ocpp.on) return false;
+      const modeSent = hasOcppMode(want) && has("ocppMode");
+      if (modeSent && !(hasOcppMode(got) && got.ocpp.mode === want.ocpp.mode)) return false;
+      /* 默认系统时 OCPPGET 回 "-"，存着的自定义地址读不回来，不比地址。 */
+      if (modeSent && want.ocpp.mode === OCPP_MODE_DEFAULT) return true;
       if (!String(want.ocpp.url || "")) return true;
       return String(want.ocpp.url) === String(got.ocpp.url || "");
     }
