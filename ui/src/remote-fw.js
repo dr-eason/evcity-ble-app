@@ -8,11 +8,17 @@
  *                      retries, retrieveDate, retryInterval } }
  * 8896 只收命令，不是文件服务器，也不从它查固件。
  *
- * UpdateFirmware 的几个参数（文档里是空字符串，按 OCPP 1.6 UpdateFirmware 的意思填，都写成字符串）：
+ * UpdateFirmware 的几个参数（平台 HTTP 接口文档 20261201：5 个字段都必须有、都必须是字符串，数字加引号；
+ * 和别的命令相反）：
+ *   sn             桩编号（6 位 SN）
  *   location       升级包的完整 HTTP 地址（只认升级服务器 /files/AC06|M01/ 下的 .bin）
- *   retrieveDate   现在（UTC，ISO 8601，到秒），也就是马上下载
- *   retries        "3"，下载失败最多再试 3 次
- *   retryInterval  "60"，两次之间隔 60 秒
+ *   retrieveDate   "YYYY-MM-DD HH:MM:SS"（文档写 2006-01-02 15:04:05，不带 T、不带 Z，平台下发给桩前转成 UTC）。
+ *                  填手机现在的 UTC 时间：平台若按 UTC 读就是“现在”；若按东八区读，转出来是 8 小时以前，桩也是马上下载。
+ *                  填本地时间反而可能被当成将来的时刻，桩要等几个小时才下载。
+ *   retries        "3"，下载失败最多再试 3 次（内容必须是整数，否则平台回 “retries字段错误”）
+ *   retryInterval  "60"，两次之间隔 60 秒（同上，“retryInterval字段错误”）
+ * 应答：success: true（“下发成功”）只表示平台把命令写进了发给桩的通道，不等桩确认；桩不在线是“客户端不存在”
+ * （data.type "error"），写通道失败是“下发失败”。界面上的话由 iot.js 的 parseAction / actionNote 定。
  *
  * 手机上的固件：OCPP 只能让桩去下载一个 HTTP 地址，手机本地的文件没有地址。只有文件名是升级服务器上的写法
  * （V<版本>_<CRC>.bin）、内容算出来的 CRC 和名字里的对得上、是这种桩的固件、而且升级服务器的对应版本文件夹里
@@ -38,19 +44,23 @@ export function fwUrlOk(url, kind) {
   return text.startsWith(cloudUrl(cloudDirPath("ac06"))) || text.startsWith(cloudUrl(cloudDirPath("m01")));
 }
 
-function isoNow(now) {
+/* retrieveDate：UTC 的 "YYYY-MM-DD HH:MM:SS"（文档 20261201 的格式）。 */
+export function retrieveDateOf(now) {
   const ms = Number.isFinite(now) ? now : Date.now();
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  return new Date(ms).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "");
 }
+
+/* 平台回 success 时说的话：只说已下发，不说桩已经在升级。 */
+export const SENT_UPDATE = "升级命令已下发，平台不等充电桩确认，升级结果以充电桩之后的版本为准";
 
 /* UpdateFirmware 的请求体；地址不合格返回 null（不发）。 */
 export function reqUpdateFirmware(sn, location, kind, now) {
   if (!sn || !fwUrlOk(location, kind)) return null;
   return iotBody("UpdateFirmware", {
-    sn,
-    location,
+    sn: String(sn),
+    location: String(location),
     retries: String(UPDATE_RETRIES),
-    retrieveDate: isoNow(now),
+    retrieveDate: retrieveDateOf(now),
     retryInterval: String(UPDATE_RETRY_INTERVAL_S),
   });
 }

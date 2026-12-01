@@ -10,7 +10,7 @@
       <p class="iot-title" dir="ltr">{{ sn }}</p>
       <p class="note" :class="online ? 'iot-on' : 'warn'">{{ t(onlineText) }}</p>
     </div>
-    <p v-if="errorText" class="note warn">{{ t(errorText, { code: errorCode }) }}</p>
+    <p v-if="errorText" class="note warn">{{ t(errorText, { code: errorCode, msg: errorMsg }) }}</p>
     <!-- t442u：在线页（view = main）只有状态、过程数据、开始 / 停止、从列表删除；远程升级在顶栏齿轮进去的设置子页
          （view = settings）。两页是同一个组件，进出子页不停轮询、不丢选好的固件。 -->
     <template v-if="view !== 'settings'">
@@ -35,7 +35,7 @@
         <button class="go" :disabled="!startOk || busy" @click="start">{{ t('开始充电') }}</button>
         <button class="ghost" :disabled="!stopOk || busy" @click="stop">{{ t('停止充电') }}</button>
       </div>
-      <p v-if="actionText" class="note">{{ t(actionText, { msg: actionMsg }) }}</p>
+      <p v-if="actionText" class="note" :class="{ warn: actionWarn }">{{ t(actionText, { msg: actionMsg }) }}</p>
       <button v-if="!askRemove" class="text alone" @click="askRemove = true">{{ t('从列表删除') }}</button>
       <div v-else class="pair iot-remove">
         <button class="go" @click="$emit('remove', sn)">{{ t('删除') }}</button>
@@ -74,10 +74,10 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import CloudFw from "./CloudFw.vue";
 import { cloudGet } from "./cloud-fw.js";
-import { kindFor, loadKinds, localCheck, locateOnServer, reqUpdateFirmware, saveKind, verifyCloudPick } from "./remote-fw.js";
+import { SENT_UPDATE, kindFor, loadKinds, localCheck, locateOnServer, reqUpdateFirmware, saveKind, verifyCloudPick } from "./remote-fw.js";
 import {
-  IOT_API_BASE, IOT_POLL_MS, canStart, canStop, failText, fmt, fmtDuration, fmtEnergy, fmtPower, gunsOf, iotPost,
-  parseAction, parseInfo, reqInfo, reqStart, reqStop, statusText,
+  IOT_API_BASE, IOT_POLL_MS, SENT_START, SENT_STOP, actionNote, canStart, canStop, failText, fmt, fmtDuration, fmtEnergy,
+  fmtPower, gunsOf, iotPost, mergeGun, parseAction, parseGun, parseInfo, reqGun, reqInfo, reqStart, reqStop, statusText,
 } from "./iot.js";
 
 const props = defineProps({
@@ -92,10 +92,12 @@ const info = ref(null);
 const loading = ref(true);
 const errorText = ref("");
 const errorCode = ref(0);
+const errorMsg = ref("");
 const gunId = ref(1);
 const busy = ref(false);
 const actionText = ref("");
 const actionMsg = ref("");
+const actionWarn = ref(false);
 const askRemove = ref(false);
 const now = ref(Date.now());
 let pollTimer = null;
@@ -117,7 +119,14 @@ let inFlight = false;
 async function refresh() {
   if (inFlight) return;           /* 上一次还没回来：这一拍不叠着发 */
   inFlight = true;
-  const result = await iotPost(IOT_API_BASE, reqInfo(props.sn));
+  let result = await iotPost(IOT_API_BASE, reqInfo(props.sn));
+  let single = false;
+  /* GetClientInfo 带着整单的历史计量，长单会超过原生的 256 KB 上限（"too large"）：改查选中的这一把枪
+     （GetClientGunInfo，只有当前值），别的枪沿用上一次的。 */
+  if (alive && result && result.error === "too large") {
+    single = true;
+    result = await iotPost(IOT_API_BASE, reqGun(props.sn, gunId.value));
+  }
   inFlight = false;
   if (!alive) return;
   loading.value = false;
@@ -127,14 +136,17 @@ async function refresh() {
     errorCode.value = result.status;
     return;
   }
-  const got = parseInfo(result.body, props.sn);
+  const got = single ? parseGun(result.body, props.sn) : parseInfo(result.body, props.sn);
   if (got.error) {
-    errorText.value = got.error === "server" ? "服务器没有查到这台充电桩，请核对 SN" : "服务器返回的内容看不懂，请稍后重试";
+    /* 文档 20261201：查不到的 SN 也是 success、online false；失败只剩“参数错误”之类，原文照写。 */
+    errorText.value = got.error === "server" ? "服务器没有接受：{msg}" : "服务器返回的内容看不懂，请稍后重试";
+    errorMsg.value = got.message || "";
     return;
   }
   errorText.value = "";
-  info.value = got;
-  if (!gunsOf(got).some((g) => g.connectorId === gunId.value)) gunId.value = gunsOf(got)[0].connectorId;
+  const next = single ? mergeGun(info.value, props.sn, got) : got;
+  info.value = next;
+  if (!gunsOf(next).some((g) => g.connectorId === gunId.value)) gunId.value = gunsOf(next)[0].connectorId;
 }
 
 async function act(body, sent) {
@@ -142,6 +154,7 @@ async function act(body, sent) {
   busy.value = true;
   actionText.value = "正在发送";
   actionMsg.value = "";
+  actionWarn.value = false;
   const result = await iotPost(IOT_API_BASE, body);
   if (!alive) return;
   busy.value = false;
@@ -149,15 +162,14 @@ async function act(body, sent) {
   if (why) {
     actionText.value = why === "服务器返回错误 {code}" ? "服务器没有接受：{msg}" : why;
     actionMsg.value = String(result.status || "");
+    actionWarn.value = true;
     return;
   }
-  const got = parseAction(result.body);
-  if (got.bad) actionText.value = "服务器返回的内容看不懂，请稍后重试";
-  else if (!got.ok) {
-    actionText.value = "服务器没有接受：{msg}";
-    actionMsg.value = got.message || "";
-  }
-  else actionText.value = sent;
+  /* success 只是平台已下发（不等桩确认），sent 只说“已下发”；离线、没有这把枪、没有订单各有一句。 */
+  const note = actionNote(parseAction(result.body), sent);
+  actionText.value = note.text;
+  actionMsg.value = note.vars ? note.vars.msg : "";
+  actionWarn.value = note.warn;
   refresh();
 }
 
@@ -168,11 +180,11 @@ function urlParts(url) {
 }
 function start() {
   if (!startOk.value) return;
-  act(reqStart(props.sn, gun.value.connectorId), "已发送开始充电，等充电桩响应");
+  act(reqStart(props.sn, gun.value.connectorId), SENT_START);
 }
 function stop() {
   if (!stopOk.value) return;
-  act(reqStop(props.sn, gun.value.transactionId, gun.value.connectorId), "已发送停止充电，等充电桩响应");
+  act(reqStop(props.sn, gun.value.connectorId), SENT_STOP);
 }
 
 /* ---- AC-71 远程升级 ---- */
@@ -280,10 +292,9 @@ async function sendUpdate() {
     setFwNote(why, true, { code: result.status });
     return;
   }
-  const got = parseAction(result.body);
-  if (got.bad) setFwNote("服务器返回的内容看不懂，请稍后重试", true);
-  else if (!got.ok) setFwNote("服务器没有接受：{msg}", true, { msg: got.message || "" });
-  else setFwNote("已发送升级命令，充电桩会自己下载并升级");
+  const note = actionNote(parseAction(result.body), SENT_UPDATE);
+  setFwNote(note.text, note.warn, note.vars);
+  if (note.warn) refresh();
 }
 
 onMounted(() => {

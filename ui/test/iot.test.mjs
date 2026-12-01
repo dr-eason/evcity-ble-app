@@ -1,8 +1,9 @@
 /* 联网充电桩（AC-69，src/iot.js、IotPile.vue、扫描页）：
  *   一、SN 和已添加的列表（存取、去重、删除、坏数据）；和蓝牙扫描列表互不相干。
- *   二、请求体（只用到的五条命令）。
- *   三、响应解析：2026-11-30 用只读命令探测到的真样子（值是编的），也认 { code, data } / { cmd, payload } /
- *       直接对象；坏包、离线、多枪、交易号（没在充时平台留着上一单的号，不能拿去停）。
+ *   二、请求体（只用到的五条命令，按平台 HTTP 接口文档 20261201：列表是 GetClientListInfo，停止不带 transactionId）。
+ *   三、响应解析：文档 20261201 的样子（值是编的），也认 { code, data } / { cmd, payload } / 直接对象；坏包、离线、
+ *       多枪、交易号（没在充时平台留着上一单的号）；GetClientGunInfo 的 chargingStep / timestamp；
+ *       启停 / 升级的应答只算“已下发”，离线（data.type offline、客户端不存在）、越界、无订单各有一句。
  *   四、原生桥：老壳子 → unsupported；地址不在白名单 → blocked；按 id 对回调；超时。
  *   五、三处白名单一致（iot.js、Android、iOS），明文例外只开这两个主机。
  *   六、12 种语言；页面上用到的中文都有译文。 */
@@ -12,8 +13,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  IOT_API_ALLOWED, IOT_API_BASE, IOT_MAX_PILES, IOT_POLL_MS, IOT_SN_LEN, IOT_STORE_KEY, addPile, canStart, canStop, cleanSn, failText, fmtDuration,
-  fmtEnergy, fmtPower, gunsOf, iotPost, iotTime, iotUrlAllowed, listBadge, loadPiles, normalPiles, onlineStates, parseAction,
+  IOT_API_ALLOWED, IOT_API_BASE, IOT_MAX_PILES, IOT_POLL_MS, IOT_SN_LEN, IOT_STORE_KEY, SENT_START, SENT_STOP, actionNote, addPile, canStart,
+  canStop, cleanSn, failText, fmtDuration, fmtEnergy, fmtPower, gunsOf, iotPost, iotTime, iotUrlAllowed, listBadge, loadPiles, mergeGun,
+  normalPiles, onlineStates, parseAction,
   parseGun, parseInfo, parseOnline, removePile, reqGun, reqInfo, reqOnline, reqStart, reqStop, savePiles, statusText, storedSn, unwrap,
 } from "../src/iot.js";
 import { IOT_KEYS, IOT_LANGS, IOT_ROWS, iotPacks } from "../src/packs-iot.js";
@@ -134,28 +136,35 @@ test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡
 });
 
 /* ---- 二 ---- */
-test("请求体：只用到的五条命令，{ cmd, data }", () => {
-  assert.deepEqual(JSON.parse(reqOnline([{ sn: "A1" }, "B2"])), { cmd: "GetClientListOnline", data: { snList: ["A1", "B2"] } });
+test("请求体：只用到的五条命令，{ cmd, data }（文档 20261201）", () => {
+  /* 文档里没有 GetClientListOnline（发了回“无此api接口”）；批量查询是 GetClientListInfo，snList 是字符串数组。 */
+  assert.deepEqual(JSON.parse(reqOnline([{ sn: "A1" }, "B2"])), { cmd: "GetClientListInfo", data: { snList: ["A1", "B2"] } });
   assert.deepEqual(JSON.parse(reqInfo("A1")), { cmd: "GetClientInfo", data: { sn: "A1" } });
   assert.deepEqual(JSON.parse(reqGun("A1", "2")), { cmd: "GetClientGunInfo", data: { sn: "A1", connectorId: 2 } });
   assert.deepEqual(JSON.parse(reqStart("A1", 1)), { cmd: "RemoteStartTransaction", data: { sn: "A1", connectorId: 1 } });
-  assert.deepEqual(JSON.parse(reqStop("A1", 201523620, 1)),
-    { cmd: "RemoteStopTransaction", data: { sn: "A1", transactionId: 201523620, connectorId: 1 } });
+  /* 停止只传 sn、connectorId（数字）：订单号平台从这把枪当前的订单里取，文档说请求里不要传 transactionId。 */
+  assert.deepEqual(JSON.parse(reqStop("A1", "1")), { cmd: "RemoteStopTransaction", data: { sn: "A1", connectorId: 1 } });
+  assert.ok(!reqStop("A1", 1).includes("transactionId"));
+  /* 数字字段是 JSON 数字，不加引号。 */
+  for (const body of [reqGun("A1", "2"), reqStart("A1", "1"), reqStop("A1", "1")]) assert.equal(typeof JSON.parse(body).data.connectorId, "number", body);
   /* 不发明鉴权：请求体里没有 token / password / key。 */
-  for (const body of [reqOnline(["A1"]), reqInfo("A1"), reqStart("A1", 1), reqStop("A1", 5, 1)]) {
+  for (const body of [reqOnline(["A1"]), reqInfo("A1"), reqStart("A1", 1), reqStop("A1", 1)]) {
     assert.ok(!/token|password|apikey|secret/i.test(body), body);
   }
   /* 源码里也只有这五条命令，两路的 Bk*、预约、固件、复位都没有。 */
   const src = ui("src/iot.js").replace(/\/\*[\s\S]*?\*\//g, "");
   const cmds = [...src.matchAll(/iotBody\("([A-Za-z]+)"/g)].map((m) => m[1]).sort();
-  assert.deepEqual(cmds, ["GetClientGunInfo", "GetClientInfo", "GetClientListOnline", "RemoteStartTransaction", "RemoteStopTransaction"]);
+  assert.deepEqual(cmds, ["GetClientGunInfo", "GetClientInfo", "GetClientListInfo", "RemoteStartTransaction", "RemoteStopTransaction"]);
+  assert.ok(!src.includes("GetClientListOnline"), "不再发文档里没有的 GetClientListOnline");
 });
 
 /* ---- 三 ---- */
 const OFFLINE = JSON.stringify({ success: true, message: "获取成功", data: { online: false, sn: "JY001" } });
+/* GetClientListInfo（文档 20261201）：离线条目只有 sn、online；在线条目的枪带 soc。 */
 const ONLINE_LIST = JSON.stringify({ success: true, message: "获取成功", data: [
-  { gunList: [], online: false, sn: "B60008" },
-  { gunList: [{ connectorId: 1, errorCode: "NoError", status: "Charging" }], online: true, sn: "A1" },
+  { sn: "B60008", online: false },
+  { sn: "A1", online: true, signal: 20, model: "AC-7kW", guns: 1, onlineTime: "2026-12-01T08:00:00Z",
+    gunList: [{ connectorId: 1, status: "Charging", errorCode: "NoError", soc: 60 }] },
 ] });
 function infoWith(gunList, extra) {
   return JSON.stringify({ success: true, message: "获取成功", data: Object.assign({
@@ -184,13 +193,18 @@ test("包络：{ success, message, data } / { code, data } / { cmd, payload } / 
   assert.equal(unwrap("null").bad, true);
 });
 
-test("在线列表：GetClientListOnline 的样子；列表里没有的算离线；坏包是 null（不当成离线）", () => {
+test("在线列表：GetClientListInfo 的样子；列表里没有的算离线；坏包是 null（不当成离线）", () => {
   const map = parseOnline(ONLINE_LIST);
   assert.equal(map.get("A1").online, true);
   assert.equal(map.get("B60008").online, false);
   assert.equal(map.get("A1").guns[0].status, "Charging");
   assert.equal(parseOnline("oops"), null);
   assert.equal(parseOnline(JSON.stringify({ success: false, message: "x" })), null);
+  /* 平台不认命令（“无此api接口”）、元素不是字符串时响应体为空：都是 null，列表写“查不到”，不当成离线。 */
+  assert.equal(parseOnline(JSON.stringify({ success: false, message: "无此api接口", data: {} })), null);
+  assert.equal(parseOnline(""), null);
+  /* snList 为空：成功返回 []。 */
+  assert.equal(parseOnline(JSON.stringify({ success: true, message: "获取成功", data: [] })).size, 0);
   /* 别的写法：{ data: { list: [...] } }、Online: 1。 */
   const other = parseOnline(JSON.stringify({ code: 200, data: { list: [{ SN: "Z9", Online: 1 }] } }));
   assert.equal(other.get("Z9").online, true);
@@ -229,7 +243,12 @@ test("实时信息：离线、在充（数是字符串）、空闲但平台留�
   assert.equal(g2.charging, false);
   assert.equal(g2.transactionId, 201523600, "平台留着上一单的号");
   assert.ok(canStart(true, g2));
-  assert.equal(canStop(true, g2), false, "没在充：不能拿上一单的号去停");
+  assert.equal(canStop(true, g2), false, "没在充：不能停");
+  /* 停止不用 App 给交易号（平台按枪取），在充但没交易号也能点。 */
+  assert.ok(canStop(true, Object.assign({}, g1, { transactionId: null })));
+  /* GetClientInfo 枪上的 chargingStep 是数字（占用），不当“在充”。 */
+  const occupied = parseInfo(infoWith([Object.assign({}, IDLE_STALE_GUN, { connectorId: 1, status: "Preparing", chargingStep: 1 })]), "A1");
+  assert.equal(gunsOf(occupied)[0].charging, false);
   assert.equal(canStop(false, g1), false, "离线：停也不能点");
   assert.equal(fmtEnergy(g1.energyWh), "39.08 kWh");
   assert.equal(fmtPower(g1.powerW), "17.74 kW");
@@ -246,21 +265,48 @@ test("实时信息：离线、在充（数是字符串）、空闲但平台留�
   assert.equal(canStart(true, Object.assign({}, g2, { status: "Unavailable" })), false);
 
   assert.deepEqual(parseInfo("<html>", "A1"), { error: "bad" });
-  assert.deepEqual(parseInfo(JSON.stringify({ success: false, message: "设备不存在" }), "A1"), { error: "server", message: "设备不存在" });
+  assert.deepEqual(parseInfo(JSON.stringify({ success: false, message: "参数错误", data: {} }), "A1"), { error: "server", message: "参数错误" });
+  /* 文档 20261201：查不到 / 不在线的 SN 也是 success，online false。 */
+  assert.equal(parseInfo(JSON.stringify({ success: true, message: "获取成功", data: { sn: "ZZZ999", online: false } }), "ZZZ999").online, false);
   assert.deepEqual(parseInfo(JSON.stringify({ success: true, data: { sn: "OTHER", online: true } }), "A1"), { error: "bad" });
   assert.deepEqual(parseInfo(JSON.stringify({ success: true, data: "x" }), "A1"), { error: "bad" });
 });
 
-test("一把枪：GetClientGunInfo 的样子（meterValues 是对象）；时间写法", () => {
-  const gun = parseGun(JSON.stringify({ success: true, message: "获取成功", data: {
-    connectorId: 1, errorCode: "NoError", online: true, sn: "A1", status: "Charging",
-    orderInfo: { chargingStep: false, idTag: "X", timestamp: "2026-11-30 08:00:00", transactionId: 7, meterValues: METER },
-  } }));
-  assert.equal(gun.online, true);
-  assert.equal(gun.charging, true, "没有 isCharging 时按状态 Charging 算");
-  assert.equal(gun.transactionId, 7);
-  assert.equal(gun.voltage, 401.8);
-  assert.deepEqual(parseGun(JSON.stringify({ success: true, data: { online: false, sn: "JY001" } })), { error: "bad" });
+test("一把枪：GetClientGunInfo 的样子（meterValues 是对象，chargingStep 是布尔，timestamp 是订单号）；时间写法", () => {
+  const METER_NUM = { time: "2026-12-01T08:20:00Z", soc: 60, voltage: 220, voltageL1: 220, voltageL2: 0, voltageL3: 0, current: 16,
+    currentL1: 16, currentL2: 0, currentL3: 0, powerUsed: 1200, powerActive: 3500, temperature: 35, paidAmount: 0 };
+  const got = parseGun(JSON.stringify({ success: true, message: "获取成功", data: {
+    sn: "CP001", connectorId: 1, online: true, status: "Preparing", errorCode: "NoError",
+    orderInfo: { transactionId: 10001, idTag: "card123", timestamp: 10001, chargingStep: true, meterValues: METER_NUM },
+  } }), "CP001");
+  assert.equal(got.online, true);
+  const gun = got.gun;
+  assert.equal(gun.charging, true, "orderInfo.chargingStep 是布尔的“是否在充”");
+  assert.equal(gun.transactionId, 10001);
+  assert.equal(gun.startedAt, null, "timestamp 写的是订单号，不当时间");
+  assert.equal(gun.voltage, 220);
+  assert.equal(gun.powerW, 3500);
+  assert.equal(gun.energyWh, 1200);
+  assert.ok(canStop(true, gun));
+  /* chargingStep false、状态 Charging：仍按状态算在充（和以前一样）。 */
+  const byStatus = parseGun(JSON.stringify({ success: true, data: { sn: "A1", connectorId: 1, online: true, status: "Charging",
+    orderInfo: { chargingStep: false, transactionId: 7, timestamp: 7, meterValues: METER } } })).gun;
+  assert.equal(byStatus.charging, true);
+  assert.equal(byStatus.voltage, 401.8);
+  /* 早于 2020 年的“开始时间”（不是订单号但也不像时间）也不要。 */
+  assert.equal(parseGun(JSON.stringify({ success: true, data: { sn: "A1", connectorId: 1, online: true, status: "Charging",
+    orderInfo: { transactionId: 7, timestamp: 12345 } } })).gun.startedAt, null);
+  /* 离线：只有 sn、online，不是坏包。 */
+  assert.deepEqual(parseGun(JSON.stringify({ success: true, message: "获取成功", data: { sn: "CP001", online: false } }), "CP001"),
+    { online: false, gun: null });
+  /* 在线但没有这把枪：orderInfo 是 {}，没有 status。 */
+  const empty = parseGun(JSON.stringify({ success: true, data: { sn: "CP001", connectorId: 1, online: true, orderInfo: {} } }));
+  assert.equal(empty.online, true);
+  assert.equal(empty.gun.status, "");
+  assert.equal(empty.gun.charging, false);
+  assert.deepEqual(parseGun(JSON.stringify({ success: false, message: "参数错误", data: {} })), { error: "server", message: "参数错误" });
+  assert.deepEqual(parseGun(JSON.stringify({ success: true, data: { sn: "OTHER", online: true, connectorId: 1 } }), "CP001"), { error: "bad" });
+  assert.deepEqual(parseGun("<html>"), { error: "bad" });
   assert.equal(iotTime(1796051295), 1796051295000);
   assert.equal(iotTime(1796051295000), 1796051295000);
   assert.equal(iotTime("2026-11-30 08:00:00"), Date.parse("2026-11-30T08:00:00Z"));
@@ -268,12 +314,75 @@ test("一把枪：GetClientGunInfo 的样子（meterValues 是对象）；时间
   assert.equal(iotTime("not a time"), null);
 });
 
-test("开始 / 停止的应答：受理了算 ok；Rejected、success false、坏包都不算", () => {
-  assert.deepEqual(parseAction(JSON.stringify({ success: true, message: "发送成功", data: null })), { ok: true, message: "发送成功" });
-  assert.deepEqual(parseAction(JSON.stringify({ success: true, message: "", data: { status: "Accepted" } })), { ok: true, message: "" });
+test("开始 / 停止的应答（文档 20261201）：success 只算“已下发”；离线、越界、无订单各有一句，别的照原文", () => {
+  const ok = parseAction(JSON.stringify({ success: true, message: "RemoteStartTransaction cmd send success", data: {} }));
+  assert.deepEqual(ok, { ok: true, message: "RemoteStartTransaction cmd send success", reason: "" });
+  assert.deepEqual(actionNote(ok, SENT_START), { text: SENT_START, vars: null, warn: false });
+  /* 停止成功带 data.transactionId。 */
+  assert.equal(parseAction(JSON.stringify({ success: true, message: "RemoteStopTransaction cmd send success",
+    data: { transactionId: 10001 } })).ok, true);
+  assert.deepEqual(parseAction(JSON.stringify({ success: true, message: "", data: { status: "Accepted" } })), { ok: true, message: "", reason: "" });
   assert.equal(parseAction(JSON.stringify({ success: true, data: { status: "Rejected" } })).ok, false);
-  assert.deepEqual(parseAction(JSON.stringify({ success: false, message: "设备离线" })), { ok: false, message: "设备离线" });
+  /* 成功的话只说“已下发”，不说桩已经开始 / 停止。 */
+  for (const sent of [SENT_START, SENT_STOP]) {
+    assert.match(sent, /已下发/);
+    assert.match(sent, /不等充电桩确认/);
+    assert.ok(!/已开始|已停止|已执行|已确认/.test(sent.replace("不等充电桩确认", "")), sent);
+  }
+  /* 离线：远程启停是 data.type offline + Client not found for UID；CustomCommand / UpdateFirmware 是“客户端不存在”。 */
+  const offline = [
+    { success: false, message: "Client not found for UID: CP001", data: { type: "offline" } },
+    { success: false, message: "Client not found for UID: CP001", data: {} },
+    { success: false, message: "客户端不存在", data: { type: "error" } },
+    { success: false, message: "客户端不存在", data: {} },
+    { success: false, message: "whatever", data: { type: "offline" } },
+  ];
+  for (const body of offline) {
+    const got = parseAction(JSON.stringify(body));
+    assert.equal(got.ok, false);
+    assert.equal(got.reason, "offline", JSON.stringify(body));
+    assert.deepEqual(actionNote(got, SENT_START), { text: "平台上这台充电桩不在线，命令没有下发", vars: null, warn: true });
+  }
+  const over = parseAction(JSON.stringify({ success: false, message: "connectorId 越界", data: {} }));
+  assert.equal(over.reason, "connector");
+  assert.equal(actionNote(over, SENT_STOP).text, "平台上这台充电桩没有这把枪，命令没有下发");
+  const none = parseAction(JSON.stringify({ success: false, message: "该枪当前无进行中的订单", data: {} }));
+  assert.equal(none.reason, "noorder");
+  assert.equal(actionNote(none, SENT_STOP).text, "平台上这把枪没有进行中的订单，命令没有下发");
+  /* 参数错误、无此api接口、编码错误原文、下发失败：原文照显示。data.type 是 error 但不是“客户端不存在”的不算离线。 */
+  for (const msg of ["参数错误", "参数错误 json数据不合法", "无此api接口", "json: unsupported value", "下发失败"]) {
+    const got = parseAction(JSON.stringify({ success: false, message: msg, data: { type: "error" } }));
+    assert.equal(got.reason, "", msg);
+    assert.deepEqual(actionNote(got, SENT_START), { text: "服务器没有接受：{msg}", vars: { msg }, warn: true });
+  }
   assert.equal(parseAction("x").bad, true);
+  assert.equal(actionNote(parseAction("x"), SENT_START).text, "服务器返回的内容看不懂，请稍后重试");
+});
+
+test("GetClientInfo 太大（原生 too large）：改查一把枪，合并进已有的实时信息", () => {
+  assert.equal(failText({ status: 0, body: "", error: "too large" }), "服务器返回的内容太大，App 读不了");
+  const before = parseInfo(infoWith([CHARGING_GUN, IDLE_STALE_GUN]), "A1");
+  const one = parseGun(JSON.stringify({ success: true, data: { sn: "A1", connectorId: 1, online: true, status: "Charging",
+    orderInfo: { transactionId: 201523620, timestamp: 201523620, chargingStep: true, meterValues: { voltage: 230, powerActive: 7000 } } } }), "A1");
+  const after = mergeGun(before, "A1", one);
+  const [g1, g2] = gunsOf(after);
+  assert.equal(g1.voltage, 230);
+  assert.equal(g1.startedAt, Date.parse("2026-11-30T08:00:00Z"), "同一单沿用上一次的开始时间");
+  assert.equal(g2.transactionId, 201523600, "别的枪原样留着");
+  assert.equal(after.online, true);
+  assert.equal(after.gunCount, 2);
+  /* 换了一单：不沿用。 */
+  const other = mergeGun(before, "A1", { online: true, gun: Object.assign({}, one.gun, { transactionId: 9 }) });
+  assert.equal(gunsOf(other)[0].startedAt, null);
+  /* 离线：只改在线标记。 */
+  assert.equal(mergeGun(before, "A1", { online: false, gun: null }).online, false);
+  /* 第一次就太大（之前没有信息）：只有这一把枪。 */
+  const fresh = mergeGun(null, "A1", one);
+  assert.deepEqual(gunsOf(fresh).map((g) => g.connectorId), [1]);
+  assert.ok(canStop(fresh.online, gunsOf(fresh)[0]));
+  /* 页面上：too large 时发 GetClientGunInfo。 */
+  const pile = ui("src/IotPile.vue");
+  assert.match(pile, /result\.error === "too large"[\s\S]*?reqGun\(props\.sn, gunId\.value\)/);
 });
 
 /* ---- 四 ---- */
@@ -463,7 +572,7 @@ test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 /
     evc: {
       iotPost(id, url, body) {
         posts.push(JSON.parse(body).cmd);
-        const data = JSON.parse(body).cmd === "GetClientListOnline"
+        const data = JSON.parse(body).cmd === "GetClientListInfo"
           ? [{ sn: "A1B2C3", online: true }]
           : { sn: "A1B2C3", online: true, guns: 1, gunList: [{ connectorId: 1, status: "Available", errorCode: "NoError" }] };
         Promise.resolve().then(() => globalThis.__evcIot.done(id, 200, JSON.stringify({ success: true, data }), ""));
@@ -499,5 +608,53 @@ test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 /
   await flush();
   assert.match(app.text(), /添加联网充电桩/);
   assert.equal(app.buttons((n) => n.props["aria-label"] === "设置").length, 0, "扫描页没有齿轮");
+  app.close();
+});
+
+/* ---- 平台 HTTP 接口文档 20261201：页面上的启停 ---- */
+test("文档 20261201 页面：开始遇到离线写“命令没有下发”；停止不带 transactionId，成功只写“已下发”", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1700000000000 });
+  const sent = [];
+  let charging = false;
+  const app = await mountShell({
+    store: { [IOT_STORE_KEY]: JSON.stringify([{ sn: "A1B2C3", addedAt: 1 }]) },
+    evc: {
+      iotPost(id, url, body) {
+        const req = JSON.parse(body);
+        sent.push(req);
+        let reply;
+        if (req.cmd === "GetClientListInfo") reply = { success: true, message: "获取成功", data: [{ sn: "A1B2C3", online: true }] };
+        else if (req.cmd === "GetClientInfo") {
+          reply = { success: true, message: "获取成功", data: { sn: "A1B2C3", online: true, guns: 1, gunList: [{
+            connectorId: 1, status: charging ? "Charging" : "Preparing", errorCode: "NoError", chargingStep: 1,
+            orderInfo: { isCharging: charging, transactionId: charging ? 10001 : 0, timestamp: "2026-12-01T08:10:00Z",
+              meterValues: [], curr_meter_values: { voltage: 220, current: 16, powerUsed: 1200, powerActive: 3500 } } }] } };
+        } else if (req.cmd === "RemoteStartTransaction") {
+          reply = { success: false, message: "Client not found for UID: A1B2C3", data: { type: "offline" } };
+        } else if (req.cmd === "RemoteStopTransaction") {
+          reply = { success: true, message: "RemoteStopTransaction cmd send success", data: { transactionId: 10001 } };
+        }
+        Promise.resolve().then(() => globalThis.__evcIot.done(id, 200, JSON.stringify(reply), ""));
+      },
+    },
+  });
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  await flush();
+  assert.ok(sent.some((r) => r.cmd === "GetClientListInfo"), "扫描页的在线标记用 GetClientListInfo");
+  assert.ok(!sent.some((r) => r.cmd === "GetClientListOnline"));
+  app.click((n) => n.props.class && String(n.props.class).includes("iot-row"));
+  await flush();
+  app.click("开始充电");
+  await flush();
+  assert.deepEqual(sent.filter((r) => r.cmd === "RemoteStartTransaction")[0].data, { sn: "A1B2C3", connectorId: 1 });
+  assert.match(app.text(), /平台上这台充电桩不在线，命令没有下发/);
+  assert.ok(!/Client not found/.test(app.text()), "不把平台的英文原文直接给用户");
+  charging = true;
+  t.mock.timers.tick(5000);
+  await flush();
+  app.click("停止充电");
+  await flush();
+  assert.deepEqual(sent.filter((r) => r.cmd === "RemoteStopTransaction")[0].data, { sn: "A1B2C3", connectorId: 1 });
+  assert.ok(app.text().includes(SENT_STOP));
   app.close();
 });

@@ -1,5 +1,6 @@
 /* 联网桩的远程升级（AC-71，src/remote-fw.js、IotPile.vue、CloudFw.vue 的 url-only）：
- *   一、UpdateFirmware 请求体：发到远程 OCPP 接口，location 只能是升级服务器上那一款目录下的 .bin 完整 http 地址。
+ *   一、UpdateFirmware 请求体：发到远程 OCPP 接口，location 只能是升级服务器上那一款目录下的 .bin 完整 http 地址；
+ *       5 个字段都是字符串，retrieveDate 是 "YYYY-MM-DD HH:MM:SS"（平台 HTTP 接口文档 20261201）。
  *   二、云端选包得到的地址形状（和下载用的 cloudUrl 同一个）。
  *   三、手机上的文件：名字、CRC、是哪种桩的固件；升级服务器上真有同一个文件才用它的地址，否则不能发。
  *   四、桩的类型：从 SN 猜、记住用户选的；在线 / 离线；界面不经蓝牙传文件、不向 8896 查固件。 */
@@ -9,11 +10,11 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  KIND_STORE_KEY, UPDATE_RETRIES, UPDATE_RETRY_INTERVAL_S, fwUrlOk, guessKind, kindFor, loadKinds, localCheck,
-  locateOnServer, reqUpdateFirmware, saveKind,
+  KIND_STORE_KEY, SENT_UPDATE, UPDATE_RETRIES, UPDATE_RETRY_INTERVAL_S, fwUrlOk, guessKind, kindFor, loadKinds, localCheck,
+  locateOnServer, reqUpdateFirmware, retrieveDateOf, saveKind,
 } from "../src/remote-fw.js";
 import { CLOUD_BASE, cloudDirPath, cloudUrl, crcHex } from "../src/cloud-fw.js";
-import { IOT_API_BASE, iotUrlAllowed } from "../src/iot.js";
+import { IOT_API_BASE, actionNote, iotUrlAllowed, parseAction } from "../src/iot.js";
 import { IOT_KEYS } from "../src/packs-iot.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,8 +28,17 @@ test("UpdateFirmware：sn、location、retries、retrieveDate、retryInterval；
   const body = reqUpdateFirmware("EVC_ABC123", AC06_URL, "ac06", Date.UTC(2026, 10, 30, 8, 0, 5, 123));
   assert.deepEqual(JSON.parse(body), {
     cmd: "UpdateFirmware",
-    data: { sn: "EVC_ABC123", location: AC06_URL, retries: "3", retrieveDate: "2026-11-30T08:00:05Z", retryInterval: "60" },
+    data: { sn: "EVC_ABC123", location: AC06_URL, retries: "3", retrieveDate: "2026-11-30 08:00:05", retryInterval: "60" },
   });
+  /* 文档 20261201：5 个字段都必须有、都是字符串（和别的命令相反）；retrieveDate 是 2006-01-02 15:04:05 的写法（UTC）。 */
+  const data = JSON.parse(reqUpdateFirmware("A1B2C3", AC06_URL, "ac06", Date.UTC(2026, 0, 2, 3, 4, 5))).data;
+  assert.deepEqual(Object.keys(data).sort(), ["location", "retries", "retrieveDate", "retryInterval", "sn"]);
+  for (const key of Object.keys(data)) assert.equal(typeof data[key], "string", key);
+  assert.match(data.retrieveDate, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  assert.equal(data.retrieveDate, "2026-01-02 03:04:05");
+  assert.equal(retrieveDateOf(Date.UTC(2026, 11, 31, 23, 59, 59, 999)), "2026-12-31 23:59:59");
+  assert.match(data.retries, /^\d+$/);
+  assert.match(data.retryInterval, /^\d+$/);
   assert.equal(UPDATE_RETRIES, 3);
   assert.equal(UPDATE_RETRY_INTERVAL_S, 60);
   assert.ok(iotUrlAllowed(IOT_API_BASE) && IOT_API_BASE === "http://ocpp.evcity.cc:8896/api", "发到远程 OCPP 接口");
@@ -174,6 +184,20 @@ test("界面：离线不能升级；发 UpdateFirmware 走 iotPost 到远程 OCP
   for (const m of pile.slice(pile.indexOf("<script")).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/"([^"\n]+)"/g)) if (CJK.test(m[1])) used.add(m[1]);
   for (const m of ui("src/remote-fw.js").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/"([^"\n]+)"/g)) if (CJK.test(m[1])) used.add(m[1]);
   for (const key of used) assert.ok(IOT_KEYS.includes(key), "packs-iot.js 里没有：" + key);
+  /* 应答（文档 20261201）：下发成功只说“已下发”；客户端不存在（data.type error）是离线；下发失败、字段错误照原文。 */
+  assert.match(body, /actionNote\(parseAction\(result\.body\), SENT_UPDATE\)/);
+  assert.match(SENT_UPDATE, /已下发/);
+  assert.match(SENT_UPDATE, /不等充电桩确认/);
+  assert.ok(IOT_KEYS.includes(SENT_UPDATE));
+  const echo = { sn: "A1B2C3", location: AC06_URL, retries: "3", retrieveDate: "2026-12-01 12:00:00", retryInterval: "60" };
+  assert.deepEqual(actionNote(parseAction(JSON.stringify({ success: true, message: "下发成功", data: echo })), SENT_UPDATE),
+    { text: SENT_UPDATE, vars: null, warn: false });
+  assert.equal(actionNote(parseAction(JSON.stringify({ success: false, message: "客户端不存在", data: { type: "error" } })), SENT_UPDATE).text,
+    "平台上这台充电桩不在线，命令没有下发");
+  for (const msg of ["下发失败", "retrieveDate字段格式错误", "retries字段错误", "Invalid value for location"]) {
+    assert.deepEqual(actionNote(parseAction(JSON.stringify({ success: false, message: msg, data: msg === "下发失败" ? echo : {} })), SENT_UPDATE),
+      { text: "服务器没有接受：{msg}", vars: { msg }, warn: true }, msg);
+  }
 });
 
 /* ---- t443u：远程升级下发之前也核对型号 ---- */

@@ -11,23 +11,29 @@
  * 原生桥只放行 IOT_API_ALLOWED 里这一个地址（Android MainActivity.iotUrl、iOS IotRules）；改地址要三处一起改并
  * 发新安装包。
  *
- * 用到的命令（只这几条）：
- *   GetClientListOnline { snList }        列表上的在线标记
+ * 用到的命令（只这几条，按平台 HTTP 接口文档 20261201，/workspace/plans/http_api/）：
+ *   GetClientListInfo   { snList }        列表上的在线标记（文档里没有 GetClientListOnline，发了会回“无此api接口”）
  *   GetClientInfo       { sn }            在线、枪数、每枪状态、交易号、实时电压电流电量
- *   GetClientGunInfo    { sn, connectorId }  一把枪（GetClientInfo 读不到枪时用）
- *   RemoteStartTransaction { sn, connectorId }
- *   RemoteStopTransaction  { sn, transactionId, connectorId }
+ *   GetClientGunInfo    { sn, connectorId }  一把枪（GetClientInfo 的应答太大、原生回 "too large" 时用）
+ *   RemoteStartTransaction { sn, connectorId }      idTag 不传（平台用 local），orderId 不传
+ *   RemoteStopTransaction  { sn, connectorId }      不传 transactionId：平台从这把枪当前的订单里取
+ * 数字字段（connectorId）必须是 JSON 数字，不能加引号。CustomCommand App 不用；UpdateFirmware 在 remote-fw.js。
  * 两路车充的 BkStartTransaction 要订单号、功率、时长等一堆必填项，文档没说怎么定，不做。
  *
- * 响应（2026-11-30 用只读命令在同一套 IOT V2 接口的另一台部署上探测到的样子，文档里没有字段表；8896 从本机
- * 连不上，没有直接探测过）：
- *   { success: true, message: "获取成功", data: ... }
- *   GetClientListOnline → data: [{ sn, online, gunList: [{ connectorId, status, errorCode }] }]
- *   GetClientInfo → data: { sn, online, guns, model, signal, gunList: [{ connectorId, status, errorCode,
- *       updateTime, orderInfo: { isCharging, transactionId, idTag, timestamp, curr_meter_values: {
- *       time, soc, voltage, current, powerUsed, powerActive, ... } } }] }（数是字符串；离线时 data 只有 sn、online）
- *   GetClientGunInfo → data: { sn, connectorId, online, status, errorCode, orderInfo: { transactionId,
- *       chargingStep, timestamp, meterValues: { 同上 } } }
+ * 响应（文档 20261201）：HTTP 都是 200，看 { success, message, data }。
+ *   GetClientListInfo → data: [{ sn, online, signal, model, guns, onlineTime, gunList: [{ connectorId, status,
+ *       errorCode, soc }] }]，离线条目只有 sn、online
+ *   GetClientInfo → data: { sn, online, iccid, firmware_main, signal, model, guns, onlineTime, gunList: [{ connectorId,
+ *       status, errorCode, chargingStep（数字，0 未占用 / 1 已占用，不是“在充”）, orderInfo: { isCharging, transactionId,
+ *       idTag, timestamp（订单开始时间）, meterValues（历史数组，长单会很大）, curr_meter_values: { time, soc, voltage,
+ *       current, powerUsed, powerActive, ... } } }] }（数是 JSON 数字）；离线也是 success: true，data 只有 sn、online
+ *   GetClientGunInfo → data: { sn, connectorId, online, status, errorCode, orderInfo: { transactionId, idTag,
+ *       timestamp（平台写的是 transactionId，不是时间）, chargingStep（布尔，是否在充）, meterValues（当前值对象） } }；
+ *       离线只有 sn、online
+ *   远程启停 / UpdateFirmware 的 success: true 只表示命令已写进平台到桩的发送通道，不等桩的 OCPP 确认，所以界面只说
+ *       “已下发”，结果看后面的状态。离线：启停是 message "Client not found for UID: <sn>"、data.type "offline"；
+ *       UpdateFirmware / CustomCommand 是 message "客户端不存在"（UpdateFirmware 另带 data.type "error"）。
+ *       停止另有 "connectorId 越界"、"该枪当前无进行中的订单"。
  * 解析都按“可能不是这个样子”写：{ code, data } / { cmd, payload } / 直接对象也认，认不出给清楚的错误。
  *
  * 联网走原生壳的桥（页面是 file://，自己 fetch 会被挡）：
@@ -120,7 +126,7 @@ export function iotBody(cmd, data) {
   return JSON.stringify({ cmd, data: data || {} });
 }
 export function reqOnline(snList) {
-  return iotBody("GetClientListOnline", { snList: normalPiles(snList).map((item) => item.sn) });
+  return iotBody("GetClientListInfo", { snList: normalPiles(snList).map((item) => item.sn) });
 }
 export function reqInfo(sn) {
   return iotBody("GetClientInfo", { sn });
@@ -131,8 +137,9 @@ export function reqGun(sn, connectorId) {
 export function reqStart(sn, connectorId) {
   return iotBody("RemoteStartTransaction", { sn, connectorId: Number(connectorId) });
 }
-export function reqStop(sn, transactionId, connectorId) {
-  return iotBody("RemoteStopTransaction", { sn, transactionId: Number(transactionId), connectorId: Number(connectorId) });
+/* 不带 transactionId：平台按 connectorId 取这把枪当前的订单号（文档 20261201）。 */
+export function reqStop(sn, connectorId) {
+  return iotBody("RemoteStopTransaction", { sn, connectorId: Number(connectorId) });
 }
 
 /* 这个地址原生会不会放行（页面先查一遍，免得发出去才知道）。 */
@@ -219,6 +226,17 @@ export function iotTime(v) {
 }
 
 const CHARGING = /^(charging|suspendedev|suspendedevse)$/i;
+/* 早于这个时刻的“开始时间”不是真的时间（GetClientGunInfo 的 timestamp 写的是订单号，按 Unix 秒读出来在 1970 年代）。 */
+const TIME_FLOOR_MS = Date.UTC(2020, 0, 1);
+
+/* 订单开始时间：和订单号一样的数（GetClientGunInfo）、早于 2020 年的都不算，返回 null。 */
+function startOf(order, txn) {
+  const raw = order.timestamp;
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (txn !== null && num(raw) === txn) return null;
+  const ms = iotTime(raw);
+  return ms !== null && ms >= TIME_FLOOR_MS ? ms : null;
+}
 
 /* 一把枪：GetClientInfo 的 gunList 里的一项，或者 GetClientGunInfo 的 data。 */
 export function parseGunItem(item) {
@@ -231,7 +249,10 @@ export function parseGunItem(item) {
     (obj(order.meterValues) ? order.meterValues : (obj(item.meterValues) ? item.meterValues : {}));
   const status = typeof item.status === "string" ? item.status : (typeof item.Status === "string" ? item.Status : "");
   const txn = num(order.transactionId !== undefined ? order.transactionId : item.transactionId);
-  const charging = ("isCharging" in order) ? bool(order.isCharging) : CHARGING.test(status);
+  /* 在充：GetClientInfo 看 orderInfo.isCharging；GetClientGunInfo 没有它，orderInfo.chargingStep 是布尔的“是否在充”
+   * （GetClientInfo 枪上那个 chargingStep 是数字、意思是“占用”，不用）；都没有按状态名算。 */
+  const charging = ("isCharging" in order) ? bool(order.isCharging) :
+    (order.chargingStep === true || CHARGING.test(status));
   return {
     connectorId: id,
     status,
@@ -239,7 +260,7 @@ export function parseGunItem(item) {
     charging,
     /* 交易号：没在充时平台留着上一单的号，不能拿它去停。 */
     transactionId: txn !== null && txn > 0 ? txn : null,
-    startedAt: iotTime(order.timestamp),
+    startedAt: startOf(order, txn),
     meterAt: iotTime(meter.time),
     voltage: num(meter.voltage),
     current: num(meter.current),
@@ -250,7 +271,7 @@ export function parseGunItem(item) {
   };
 }
 
-/* GetClientListOnline（或 GetClientListInfo）→ Map(sn → { online, guns: [{ connectorId, status }] })。
+/* GetClientListInfo（老的 GetClientListOnline 也认）→ Map(sn → { online, guns: [{ connectorId, status }] })。
  * 包络不对返回 null（列表上写“查不到”，不当成离线）。 */
 export function parseOnline(text) {
   const got = unwrap(text);
@@ -286,34 +307,83 @@ export function parseInfo(text, sn) {
   };
 }
 
-/* GetClientGunInfo → 一把枪（带 online）；认不出返回 { error }。 */
-export function parseGun(text) {
+/* GetClientGunInfo → { online, gun }：离线时平台只回 sn、online，gun 是 null；在线就要有 connectorId。
+ * 认不出返回 { error }。sn 给了就要对得上。 */
+export function parseGun(text, sn) {
   const got = unwrap(text);
   if (got.bad) return { error: "bad" };
   if (!got.ok) return { error: "server", message: got.message };
+  if (!obj(got.data)) return { error: "bad" };
+  if (sn && snOf(got.data) && snOf(got.data) !== sn) return { error: "bad" };
+  const online = onlineOf(got.data);
   const gun = parseGunItem(got.data);
+  if (!online) return { online: false, gun };
   if (!gun) return { error: "bad" };
-  return Object.assign(gun, { online: onlineOf(got.data) });
+  return { online: true, gun };
 }
 
-/* 开始 / 停止的应答：{ ok, message }。平台多半只说受理了没有，结果要看后面的实时信息。 */
+/* GetClientInfo 太大读不了时，用 GetClientGunInfo 拿到的这一把枪更新已有的实时信息（别的枪原样留着）。
+ * 这把枪没给开始时间（GetClientGunInfo 没有），同一单就沿用上一次的。返回新的 info。 */
+export function mergeGun(info, sn, got) {
+  const base = info && typeof info === "object" ? info : { sn, online: false, gunCount: 0, model: "", signal: null, guns: [] };
+  const out = Object.assign({}, base, { online: !!got.online });
+  if (!got.online || !got.gun) return out;
+  const old = (base.guns || []).find((g) => g.connectorId === got.gun.connectorId);
+  const gun = Object.assign({}, got.gun);
+  if (gun.startedAt === null && old && old.startedAt !== null && gun.charging &&
+      (gun.transactionId === null || gun.transactionId === old.transactionId)) gun.startedAt = old.startedAt;
+  out.guns = (base.guns || []).filter((g) => g.connectorId !== gun.connectorId).concat([gun])
+    .sort((a, b) => a.connectorId - b.connectorId);
+  return out;
+}
+
+/* 开始 / 停止 / 升级的应答：{ ok, message, reason }。success: true 只表示平台把命令写进了发给桩的通道（文档
+ * 20261201），不等桩确认，结果要看后面的实时信息。reason 认这几种失败（别的是 ""，界面显示平台原文）：
+ *   "offline"   桩不在平台上：data.type 是 "offline"（远程启停，message 是 Client not found for UID: …），
+ *               或 message 是“客户端不存在”（UpdateFirmware 带 data.type "error"，CustomCommand 不带）
+ *   "connector" connectorId 越界（停止）
+ *   "noorder"   该枪当前无进行中的订单（停止） */
 export function parseAction(text) {
   const got = unwrap(text);
-  if (got.bad) return { ok: false, bad: true, message: "" };
+  if (got.bad) return { ok: false, bad: true, message: "", reason: "" };
   let ok = got.ok;
-  if (ok && obj(got.data)) {
-    const status = got.data.status !== undefined ? got.data.status : got.data.Status;
+  const data = obj(got.data) ? got.data : {};
+  if (ok) {
+    const status = data.status !== undefined ? data.status : data.Status;
     if (typeof status === "string" && /^(rejected|failed|fail)$/i.test(status)) ok = false;
   }
-  return { ok, message: got.message };
+  let reason = "";
+  if (!ok) {
+    const msg = got.message.trim();
+    /* 平台的原文用正则写（不是界面上的话，不进翻译表）。 */
+    if (data.type === "offline" || /^Client not found for UID/i.test(msg) || /^客户端不存在$/.test(msg)) reason = "offline";
+    else if (/^connectorId\s*越界$/.test(msg)) reason = "connector";
+    else if (/^该枪当前无进行中的订单$/.test(msg)) reason = "noorder";
+  }
+  return { ok, message: got.message, reason };
 }
+
+/* 应答 → 界面上的一句话：{ text（中文键）, vars, warn }。sent 是成功时说的那句（只能说“已下发”）。 */
+export function actionNote(got, sent) {
+  if (!got || got.bad) return { text: "服务器返回的内容看不懂，请稍后重试", vars: null, warn: true };
+  if (got.ok) return { text: sent, vars: null, warn: false };
+  if (got.reason === "offline") return { text: "平台上这台充电桩不在线，命令没有下发", vars: null, warn: true };
+  if (got.reason === "connector") return { text: "平台上这台充电桩没有这把枪，命令没有下发", vars: null, warn: true };
+  if (got.reason === "noorder") return { text: "平台上这把枪没有进行中的订单，命令没有下发", vars: null, warn: true };
+  return { text: "服务器没有接受：{msg}", vars: { msg: got.message || "" }, warn: true };
+}
+
+/* 成功时说的话：平台只是把命令下发了，桩做没做要看后面的状态。 */
+export const SENT_START = "开始充电命令已下发，平台不等充电桩确认，是否开始以上面的状态为准";
+export const SENT_STOP = "停止充电命令已下发，平台不等充电桩确认，是否停止以上面的状态为准";
 
 /* 这把枪现在能不能开始 / 停止。 */
 export function canStart(online, gun) {
   return !!online && !!gun && !gun.charging && !/^(faulted|unavailable|reserved)$/i.test(gun.status);
 }
+/* 停止不用 App 给交易号（平台按枪取当前订单），在线、在充就能点；平台上没有订单时它会回“该枪当前无进行中的订单”。 */
 export function canStop(online, gun) {
-  return !!online && !!gun && gun.charging && gun.transactionId !== null;
+  return !!online && !!gun && !!gun.charging;
 }
 
 /* 枪的列表：平台只报了枪数、没给 gunList 的，按 1…枪数补空的。至少一把（单枪默认 connector 1）。 */
@@ -415,6 +485,7 @@ export function failText(result) {
   if (result.error === "unsupported") return "当前 APP 版本不支持联网充电桩，请升级 APP";
   if (result.error === "blocked") return "这个服务器地址不在 APP 允许的范围内";
   if (result.error === "timeout") return "服务器没有应答，请稍后重试";
+  if (result.error === "too large") return "服务器返回的内容太大，App 读不了";
   if (result.status === 0) return "无法连接服务器，请检查手机网络后重试";
   if (result.status < 200 || result.status >= 300) return "服务器返回错误 {code}";
   return "";
