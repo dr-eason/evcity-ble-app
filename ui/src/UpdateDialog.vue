@@ -1,9 +1,8 @@
 <template>
-  <!-- App 自己的更新（AC-34）：轻提示 + 弹窗。规则和状态机在 app-update.js，这里只管画、把按钮报回去。
-       挂在 App.vue 的最外层（不在 <main> 里），所以切到 M01 的页面时也还在。
-       Android：提示 → 进度条 → 调起安装；iOS：只有一句「请前往 App Store 更新」。
-       界面热更新（h5-update.js）用同一个窗口、同一套样式，只是标题和句子不同：提示 → 进度条 →
-       「正在校验并解压」（没有按钮）→ 重新加载，或者连着桩时的「立即切换 / 下次生效」。 -->
+  <!-- App 的更新检查（现在只有界面热更新，h5-update.js）：轻提示 + 弹窗。规则和状态机在 app-update.js，
+       这里只管画、把按钮报回去。挂在 App.vue 的最外层（不在 <main> 里），所以切到 M01 的页面时也还在。
+       以前的安装包更新（查「Android APP/」里的 APK、下载安装、提示去 App Store）已经去掉（t481u）。
+       热更新：提示 → 进度条 → 「正在校验并解压」（没有按钮）→ 重新加载，或者连着桩时的「立即切换 / 下次生效」。 -->
   <div v-if="toast" class="upd-toast" role="status" aria-live="polite">{{ t(toast, toastVars) }}</div>
   <div v-if="view.open" class="upd-mask" role="alertdialog" aria-modal="true" :aria-label="t(view.title)">
     <div class="upd-box">
@@ -62,7 +61,7 @@ const updater = createUpdater({
   onState: (next) => {
     state.value = next;
     /* 弹窗一出来就把「正在检查更新」收掉。 */
-    if (next.phase !== "idle" && next.phase !== "checking" && toast.value) toast.value = "";
+    if (next.phase !== "idle" && next.phase !== "h5-checking" && toast.value) toast.value = "";
   },
   onToast: (key) => showToast(key),
   linkState: () => linkState(),

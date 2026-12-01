@@ -34,7 +34,11 @@
            「添加联网充电桩」在底部按钮区。 -->
       <div class="scan-list" @pointerdown="scanHold('p')" @pointerup="scanRelease('p')" @pointercancel="scanRelease('p')" @pointerleave="scanRelease('p')"
            @touchstart.passive="scanHold('t')" @touchend="scanRelease('t')" @touchcancel="scanRelease('t')">
-        <button v-for="item in iotRows" :key="'iot-' + item.sn" class="card device pile iot-row" @click="openIot(item.sn)">
+        <!-- t479u：联网卡长按（IOT_PRESS_MS）弹「修改 / 删除 / 取消」；滑动、松手太早都不弹，长按以后那一下点击不进详情。
+             蓝牙卡没有这个菜单。 -->
+        <button v-for="item in iotRows" :key="'iot-' + item.sn" class="card device pile iot-row" @click="iotTap(item.sn)"
+                @pointerdown="iotPressStart($event, item.sn)" @pointermove="iotPressMove($event)" @pointerup="iotPressUp"
+                @pointercancel="iotPressUp" @pointerleave="iotPressUp" @contextmenu.prevent>
           <svg class="pile-mark" viewBox="0 0 240 320" aria-hidden="true">
             <g fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="54" y="22" width="132" height="248" rx="32"/>
@@ -47,8 +51,10 @@
             </g>
           </svg>
           <span>
-            <strong dir="ltr">{{ item.sn }}</strong>
+            <strong v-if="item.named">{{ item.title }}</strong>
+            <strong v-else dir="ltr">{{ item.sn }}</strong>
             <b class="kind">{{ t('联网充电桩') }}</b>
+            <small v-if="item.named" dir="ltr">{{ item.sn }}</small>
           </span>
           <em class="iot-badge" :class="'iot-' + item.kind">{{ t(item.badge) }}</em>
         </button>
@@ -94,7 +100,7 @@
         <button class="ghost scan-two" @click="restartApp">{{ t('没搜到，关闭重试') }}</button>
         <button class="privacy-link" @click="openPrivacy('scan')">{{ t('隐私协议') }}</button>
         <!-- App 版本后面接界面热更新的修订号（V3.04 · 热更新 r0，见 h5-update.js）；点一下检查更新
-             （先安装包、后热更新，见 app-update.js）。下面一行不显眼的出品方是品牌名，不翻译。 -->
+             （只查界面热更新，不再查安装包，见 app-update.js）。下面一行不显眼的出品方是品牌名，不翻译。 -->
         <p class="appver scan-ver" role="button" tabindex="0" :aria-label="t('检查更新')" @click="checkAppUpdate" @keydown.enter="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi></p>
         <p class="powerby" dir="ltr">Power by EVCITY &amp;&amp; GCSS</p>
       </div>
@@ -110,9 +116,35 @@
       <p class="note">{{ t('蓝牙名 EVC_ / EVCM_ 后面那 6 位英文字母或数字，不带前缀。例：EVC_A1B2C3 填 A1B2C3') }}</p>
       <p class="note">{{ t('添加后通过服务器查看和控制，不用蓝牙') }}</p>
       <button class="go" @click="addIot">{{ t('添加') }}</button>
+      <!-- t479u：扫码添加。原生开相机解码（qr-scan.js），扫到的文本按 iot.js 的 extractSn 取 SN，再走和手动添加同一套
+           校验；合格就加进列表回扫描页，不合格留在这页、写明原因。老安装包没有扫码桥：写要升级 App。 -->
+      <button class="ghost iot-scan" :disabled="iotScanBusy" @click="scanIotQr">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M7 12h10"/>
+        </svg>
+        <span>{{ iotScanBusy ? t('正在打开相机…') : t('扫码添加') }}</span>
+      </button>
+      <p v-if="iotScanWhy" class="note" :class="{ warn: iotScanWarn }">{{ t(iotScanWhy) }}</p>
+      <p v-if="iotScanRaw" class="note iot-scan-raw">{{ t('扫到的内容：') }}<bdi dir="ltr">{{ iotScanRaw }}</bdi></p>
+      <p class="note">{{ t('对准充电桩屏幕上的二维码，扫到设备 SN 就自动添加') }}</p>
     </section>
 
-    <!-- 联网充电桩页和它的设置子页（t442u，远程升级在子页里）是同一个 IotPile：进出子页不重建，5 秒轮询和选好的固件都还在。 -->
+    <!-- t479u：改一台联网充电桩（扫描页长按 →「修改」）。名称只存在这台手机上；SN 规则和添加一样。 -->
+    <section v-else-if="page === 'iotedit'" class="body">
+      <p class="label">{{ t('名称（可不填）') }}</p>
+      <input v-model="iotEditName" class="field" :maxlength="IOT_NAME_MAX" autocomplete="off" spellcheck="false"
+             :placeholder="iotEditOld" @keydown.enter="saveIotEdit">
+      <p class="note">{{ t('只在这台手机上显示，不发到充电桩和服务器。最长 24 个字，留空就只显示 SN') }}</p>
+      <p class="label">{{ t('设备 SN（6 位）') }}</p>
+      <input v-model="iotEditSn" class="field" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false"
+             dir="ltr" placeholder="A1B2C3" @keydown.enter="saveIotEdit">
+      <p class="note">{{ t('改了 SN 就按新的 SN 查询和控制') }}</p>
+      <button class="go save" :class="saveCls('iotedit')" :disabled="saveOff('iotedit')" @click="saveIotEdit">{{ saveLbl('iotedit') }}</button>
+      <p v-if="saveWhy('iotedit')" class="save-why" :class="saveTone('iotedit')">{{ saveWhy('iotedit') }}</p>
+    </section>
+
+    <!-- 联网充电桩页和它的设置子页（t442u，远程升级在子页里）是同一个 IotPile：进出子页不重建，轮询（有应答隔 2 秒）和选好的固件都还在。 -->
     <IotPile v-else-if="page === 'iot' || page === 'iotset'" :key="iotSn" :sn="iotSn" :t="t"
              :view="page === 'iotset' ? 'settings' : 'main'" @remove="removeIot" />
 
@@ -683,7 +715,8 @@
       <label class="row">
         <span>
           <strong>{{ t('开启屏幕二维码') }}</strong>
-          <small>{{ t('内容为空时即使打开也不显示') }}</small>
+          <!-- 固件 3.05.01 起留空显示 6 位 SN，老固件留空不显示：按版本选一句（scr-qr.js）。 -->
+          <small>{{ t(qrEmptyHint(fw)) }}</small>
         </span>
         <input v-model="qrOn" type="checkbox">
       </label>
@@ -901,6 +934,26 @@
         <span>{{ t(item.label) }}</span>
       </button>
     </nav>
+    <!-- t479u：联网卡长按后的动作菜单（底部弹出），和删除确认。点灰色背景等于取消。 -->
+    <div v-if="page === 'scan' && iotMenu" class="iot-mask" @click.self="iotMaskTap">
+      <div class="iot-sheet" role="dialog" aria-modal="true" :aria-label="t('联网充电桩')">
+        <p class="iot-sheet-title"><bdi :dir="iotMenu.named ? 'auto' : 'ltr'">{{ iotMenu.title }}</bdi></p>
+        <p v-if="iotMenu.named" class="iot-sheet-sub" dir="ltr">{{ iotMenu.sn }}</p>
+        <button class="iot-act" @click="openIotEdit(iotMenu.sn)">{{ t('修改') }}</button>
+        <button class="iot-act warn" @click="askIotRemove(iotMenu.sn)">{{ t('删除') }}</button>
+        <button class="iot-act cancel" @click="closeIotMenu">{{ t('取消') }}</button>
+      </div>
+    </div>
+    <div v-if="page === 'scan' && iotDrop" class="iot-mask center" @click.self="iotDrop = null">
+      <div class="iot-confirm" role="alertdialog" aria-modal="true">
+        <p class="iot-confirm-text">{{ t('从列表删除「{name}」？', { name: iotDrop.title }) }}</p>
+        <p class="note">{{ t('只从这台手机的列表里删掉，不影响充电桩和服务器。以后可以再添加') }}</p>
+        <div class="pair">
+          <button class="go" @click="confirmIotRemove">{{ t('删除') }}</button>
+          <button @click="iotDrop = null">{{ t('取消') }}</button>
+        </div>
+      </div>
+    </div>
   </main>
   <!-- App 自己的更新：轻提示和弹窗。放在最外层，AC06 和 M01 的页面上都能出来。 -->
   <UpdateDialog ref="updRef" :t="t" />
@@ -915,8 +968,10 @@ import CloudFw from "./CloudFw.vue";
 import IotPile from "./IotPile.vue";
 import { ALIAS_MAX, aliasOf, displayName, loadAliases, setAlias } from "./device-alias.js";
 import {
-  IOT_API_BASE, IOT_LIST_MIN_MS, addPile, iotPost, listBadge, loadPiles, onlineStates, removePile, reqOnline, savePiles,
+  IOT_API_BASE, IOT_LIST_GAP_MS, IOT_NAME_MAX, IOT_POLL_TIMEOUT_MS, addPile, appVisibleNow, createPoller, iotPost, listBadge, loadPiles,
+  onlineStates, pileLabel, removePile, reqOnline, savePiles, scanAdd, updatePile, watchAppVisible,
 } from "./iot.js";
+import { cancelScan, scanErrorText, startScan as startQrScan } from "./qr-scan.js";
 import { flowNew, flowStep, isPinCommand, keyFromEvent, padReady, padShown, padValue, parsePinLine, pinChangeFwOk, pinEdit, rememberAfterPinset, rememberAfterSuperset, silentNote } from "./pin-pad.js";
 import { languageFromTag, languages, translate } from "./i18n.js";
 import { SAVE_IDLE, SAVE_SILENT, SAVE_TEXT, createSaveBtns, saveClass, saveLabel, saveLocked } from "./save-btn.js";
@@ -959,6 +1014,7 @@ import { h5RevLabel } from "./h5-update.js";
 import M01App from "./m01/M01App.vue";
 import { TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_UNKNOWN, deviceType, needsSwitch, profileFor, rememberType, typeFromStatus } from "./devtype.js";
 import { firmwareTypeError } from "./ota-guard.js";
+import { qrEmptyHint } from "./scr-qr.js";
 import { RELEASE_MS as SCAN_RELEASE_MS, createScanList } from "./scan-list.js";
 
 const langIds = languages.map((item) => item.id);
@@ -1195,6 +1251,7 @@ function pickSchedMode(mode) {
 const pageTitle = computed(() => {
   if (page.value === "scan") return "选择充电桩";
   if (page.value === "iotadd") return "添加联网充电桩";
+  if (page.value === "iotedit") return "修改联网充电桩";
   if (page.value === "rename") return "设备名称";
   if (page.value === "iot") return "联网充电桩";
   if (page.value === "iotset") return "设置";
@@ -1302,33 +1359,53 @@ function saveRename() {
 watch(page, (now) => { if (now === "scan") reloadAliases(); });
 
 /* ---- 联网充电桩（AC-69，iot.js、IotPile.vue）----
- * 扫描页下面一组手动添加的桩（存在 localStorage，App 重启还在）。列表显示时查一次在线（最多
- * IOT_LIST_MIN_MS 一次），点开不走蓝牙。和蓝牙的 devices / scanList 完全分开。 */
+ * 扫描页上面一组手动添加的桩（存在 localStorage，App 重启还在），点开不走蓝牙。和蓝牙的 devices / scanList
+ * 完全分开。在线标记（t476u）：扫描页正在显示、列表不空、App 在前台时串行轮询，一轮是一次批量
+ * GetClientListInfo；有应答隔 IOT_LIST_GAP_MS（1 秒）再查，10 秒没应答立即再查，两轮不重叠（iot.js 的
+ * createPoller）。离开扫描页、换到 M01 模块、切到后台就停，回来再开；添加桩后马上查一轮。 */
 const iotPiles = ref([]);
 const iotStates = ref({});
 const iotInput = ref("");
 const iotAddWhy = ref("");
 const iotSn = ref("");
-let iotCheckedAt = 0;
-let iotChecking = false;
-const iotRows = computed(() => iotPiles.value.map((item) => Object.assign({ sn: item.sn }, listBadge(iotStates.value[item.sn]))));
+const iotAppShown = ref(true);
+const iotRows = computed(() => iotPiles.value.map((item) => Object.assign(pileLabel(item), listBadge(iotStates.value[item.sn]))));
 function iotStore() {
   try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; }
 }
-async function checkIotOnline(force) {
+/* 一轮：查列表上全部 SN 的在线。返回 iotPost 的结果，循环按它定下一轮。这一轮在路上时删掉的桩不再写回。 */
+async function checkIotOnline() {
   const list = iotPiles.value;
-  if (!list.length || iotChecking || (!force && Date.now() - iotCheckedAt < IOT_LIST_MIN_MS)) return;
-  iotChecking = true;
-  iotCheckedAt = Date.now();
-  const result = await iotPost(IOT_API_BASE, reqOnline(list));
-  iotChecking = false;
-  iotStates.value = Object.assign({}, iotStates.value, onlineStates(list, result));
+  if (!list.length) return { status: 0, body: "", error: "unsupported" };   /* 没有桩：循环自己停 */
+  const result = await iotPost(IOT_API_BASE, reqOnline(list), { timeoutMs: IOT_POLL_TIMEOUT_MS });
+  const got = onlineStates(list, result);
+  const keep = new Set(iotPiles.value.map((item) => item.sn));
+  const next = Object.assign({}, iotStates.value);
+  Object.keys(got).forEach((sn) => { if (keep.has(sn)) next[sn] = got[sn]; });
+  iotStates.value = next;
+  return result;
+}
+const iotListPoll = createPoller(checkIotOnline, IOT_LIST_GAP_MS);
+const iotListWanted = computed(() =>
+  page.value === "scan" && mod.value !== "m01" && iotPiles.value.length > 0 && iotAppShown.value);
+function syncIotPoll() {
+  if (iotListWanted.value) iotListPoll.start();
+  else iotListPoll.stop();
 }
 function openIotAdd() {
   iotInput.value = "";
   iotAddWhy.value = "";
+  iotScanWhy.value = "";
+  iotScanRaw.value = "";
   stopScanForIot();
   page.value = "iotadd";
+}
+/* 手动添加和扫码添加都走这里：存起来、回扫描页、马上查一轮。 */
+function commitIotAdd(list) {
+  iotPiles.value = list;
+  savePiles(iotStore(), list);
+  leaveIot();
+  if (iotListWanted.value) iotListPoll.kick();   /* 新加的桩马上查一轮（正在查的那轮回来后立即再查） */
 }
 function addIot() {
   const got = addPile(iotPiles.value, iotInput.value, Date.now());
@@ -1336,10 +1413,175 @@ function addIot() {
     iotAddWhy.value = got.error;
     return;
   }
+  commitIotAdd(got.list);
+}
+/* ---- 扫码添加（t479u，qr-scan.js；取 SN 的规则在 iot.js 的 extractSn）----
+ * 扫到合格、没重复的 SN：直接加进列表、回扫描页。取不到 / 重复 / 满了：留在添加页，SN 框填上取到的 SN，
+ * 写明原因和扫到的原文。取消、没给权限、没有相机、老壳子：只写一句，不添加。 */
+const iotScanBusy = ref(false);
+const iotScanWhy = ref("");
+const iotScanWarn = ref(false);
+const iotScanRaw = ref("");
+let iotScanId = "";
+const IOT_SCAN_RAW_SHOWN = 80;
+async function scanIotQr() {
+  if (iotScanBusy.value) return;
+  iotAddWhy.value = "";
+  iotScanWhy.value = "";
+  iotScanRaw.value = "";
+  iotScanBusy.value = true;
+  const run = startQrScan({
+    labels: { title: t("扫码添加"), hint: t("把充电桩屏幕上的二维码放进框里"), cancel: t("取消") },
+  });
+  iotScanId = run.id;
+  const got = await run.promise;
+  if (iotScanId !== run.id) return;              /* 已经离开添加页（收起时回的 cancel） */
+  iotScanId = "";
+  iotScanBusy.value = false;
+  if (page.value !== "iotadd") return;
+  if (got.error) {
+    iotScanWhy.value = scanErrorText(got.error);
+    iotScanWarn.value = got.error !== "cancel";
+    return;
+  }
+  const added = scanAdd(iotPiles.value, got.text, Date.now());
+  if (!added.error) {
+    commitIotAdd(added.list);
+    return;
+  }
+  if (added.sn) iotInput.value = added.sn;
+  iotScanWhy.value = added.error;
+  iotScanWarn.value = true;
+  const raw = got.text.trim();
+  iotScanRaw.value = raw.length > IOT_SCAN_RAW_SHOWN ? raw.slice(0, IOT_SCAN_RAW_SHOWN) + "…" : raw;
+}
+/* 离开添加页时还开着扫码界面（Android 的系统返回先到页面时）：让原生收起来，结果不再用。 */
+function dropIotScan() {
+  if (!iotScanId) return;
+  const id = iotScanId;
+  iotScanId = "";
+  iotScanBusy.value = false;
+  cancelScan(id);
+}
+watch(page, (now) => {
+  if (now !== "iotadd") dropIotScan();
+  if (now !== "scan") { iotPressEnd(); iotMenu.value = null; iotDrop.value = null; }
+});
+
+/* ---- 联网卡长按菜单（t479u）----
+ * 按住 IOT_PRESS_MS 不动才弹；手指移动超过 IOT_PRESS_SLOP 像素（在滑列表）、系统取消（滚动时指针被取消）、
+ * 松手太早都不弹，松手太早照常当单击进详情。弹了以后紧跟着的那一下点击不进详情。只挂在联网卡上。 */
+const IOT_PRESS_MS = 550;
+const IOT_PRESS_SLOP = 10;
+const IOT_TAP_AFTER_MS = 400;
+const iotMenu = ref(null);          /* 菜单开着时是 pileLabel(这一台) */
+const iotDrop = ref(null);          /* 删除确认开着时是 pileLabel(这一台) */
+let iotPress = null;                /* { sn, x, y, timer } */
+let iotPressFired = "";             /* 刚弹过菜单的那一台：下一下点击吞掉 */
+let iotMenuAt = 0;
+function iotPressStart(event, sn) {
+  iotPressEnd();
+  iotPressFired = "";
+  iotPress = {
+    sn, x: event && Number(event.clientX) || 0, y: event && Number(event.clientY) || 0,
+    timer: setTimeout(() => {
+      const press = iotPress;
+      iotPress = null;
+      if (!press || page.value !== "scan") return;
+      iotPressFired = press.sn;
+      openIotMenu(press.sn);
+    }, IOT_PRESS_MS),
+  };
+}
+function iotPressMove(event) {
+  if (!iotPress || !event) return;
+  const dx = (Number(event.clientX) || 0) - iotPress.x;
+  const dy = (Number(event.clientY) || 0) - iotPress.y;
+  if (dx * dx + dy * dy > IOT_PRESS_SLOP * IOT_PRESS_SLOP) iotPressEnd();
+}
+function iotPressEnd() {
+  if (!iotPress) return;
+  clearTimeout(iotPress.timer);
+  iotPress = null;
+}
+/* 松手：没到时间就不弹了；弹过菜单的话，紧跟着的那一下点击（松手后马上来）吞掉，过一会儿就不再吞。 */
+function iotPressUp() {
+  iotPressEnd();
+  if (!iotPressFired) return;
+  const fired = iotPressFired;
+  setTimeout(() => { if (iotPressFired === fired) iotPressFired = ""; }, IOT_TAP_AFTER_MS);
+}
+function iotTap(sn) {
+  if (iotPressFired) {
+    iotPressFired = "";
+    return;
+  }
+  if (iotMenu.value || iotDrop.value) return;
+  openIot(sn);
+}
+function iotItem(sn) {
+  const item = iotPiles.value.find((x) => x.sn === sn);
+  return item ? pileLabel(item) : null;
+}
+function openIotMenu(sn) {
+  const item = iotItem(sn);
+  if (!item) return;
+  iotMenuAt = Date.now();
+  iotDrop.value = null;
+  iotMenu.value = item;
+}
+function closeIotMenu() {
+  iotMenu.value = null;
+}
+/* 弹出来那一下松手不算点背景。 */
+function iotMaskTap() {
+  if (Date.now() - iotMenuAt < 400) return;
+  closeIotMenu();
+}
+function askIotRemove(sn) {
+  iotMenu.value = null;
+  iotDrop.value = iotItem(sn);
+}
+function confirmIotRemove() {
+  const item = iotDrop.value;
+  iotDrop.value = null;
+  if (item) dropIot(item.sn);
+}
+/* 修改页（iotedit）。 */
+const iotEditOld = ref("");
+const iotEditName = ref("");
+const iotEditSn = ref("");
+function openIotEdit(sn) {
+  const item = iotPiles.value.find((x) => x.sn === sn);
+  iotMenu.value = null;
+  if (!item) return;
+  iotEditOld.value = item.sn;
+  iotEditName.value = item.name || "";
+  iotEditSn.value = item.sn;
+  stopScanForIot();
+  page.value = "iotedit";
+}
+/* 存回 evc.iot.piles。改了 SN：状态表换键（旧的丢掉，新的等下一轮查），正停在这一台的 iotSn 跟着换，马上查一轮；
+ * 只改名称：查询对象不变。 */
+function saveIotEdit() {
+  if (!saveBtns.begin("iotedit")) return;
+  const old = iotEditOld.value;
+  const got = updatePile(iotPiles.value, old, { sn: iotEditSn.value, name: iotEditName.value });
+  if (got.error) {
+    saveBtns.fail("iotedit", "没有保存", got.error);
+    return;
+  }
+  saveBtns.ok("iotedit");                        /* 只存在手机上，马上就知道成了：回扫描页，列表上就是新的名称 / SN */
   iotPiles.value = got.list;
   savePiles(iotStore(), got.list);
+  if (got.sn !== old) {
+    const next = Object.assign({}, iotStates.value);
+    delete next[old];
+    iotStates.value = next;
+    if (iotSn.value === old) iotSn.value = got.sn;
+  }
   leaveIot();
-  checkIotOnline(true);
+  if (got.sn !== old && iotListWanted.value) iotListPoll.kick();
 }
 function openIot(sn) {
   stopScanForIot();
@@ -1350,18 +1592,21 @@ function openIot(sn) {
 function openIotSet() {
   if (page.value === "iot" && iotSn.value) page.value = "iotset";
 }
-function removeIot(sn) {
+/* 从列表删一台（详情页「从列表删除」和扫描页长按菜单共用）：存回去，状态表也删掉，下一轮 GetClientListInfo 不再带它。 */
+function dropIot(sn) {
   iotPiles.value = removePile(iotPiles.value, sn);
   savePiles(iotStore(), iotPiles.value);
   const next = Object.assign({}, iotStates.value);
   delete next[sn];
   iotStates.value = next;
+}
+function removeIot(sn) {
+  dropIot(sn);
   leaveIot();
 }
 function leaveIot() {
   page.value = "scan";
   startScan();
-  checkIotOnline(false);
 }
 /* 去联网充电桩的页面时停掉蓝牙扫描（回来再开），省电，也不让扫到的结果在后台刷列表。 */
 function stopScanForIot() {
@@ -1371,12 +1616,18 @@ function stopScanForIot() {
     try { api.stopScan(); } catch (e) {}
   }
 }
-watch(page, (now) => { if (now === "scan") checkIotOnline(false); });
+/* mod 在后面才声明：监听放进 onMounted 里建（那时都有了），卸载时一起停。 */
+let unwatchIotShown = () => {};
+let unwatchIotWanted = () => {};
 
 onMounted(() => {
   reloadAliases();
   iotPiles.value = loadPiles(iotStore());
-  checkIotOnline(true);
+  const iotWin = typeof window !== "undefined" ? window : null;
+  iotAppShown.value = appVisibleNow(iotWin);
+  unwatchIotShown = watchAppVisible(iotWin, (shown) => { iotAppShown.value = shown; });
+  unwatchIotWanted = watch(iotListWanted, syncIotPoll);
+  syncIotPoll();
   profiles.value = loadProfiles();
   if (!savedLang()) lang.value = phoneLang();
   applyDocLang(lang.value);
@@ -1773,7 +2024,7 @@ function back() {
     page.value = "iot";
     return;
   }
-  if (page.value === "iot" || page.value === "iotadd") {
+  if (page.value === "iot" || page.value === "iotadd" || page.value === "iotedit") {
     leaveIot();
     return;
   }
@@ -1854,6 +2105,12 @@ window.evcTryBack = function () {
     clearTimeout(probing.timer);
     probing = null;
     disconnect();
+    return true;
+  }
+  /* t479u：扫描页上联网卡的动作菜单、删除确认开着：先关掉它，不退出应用。 */
+  if (page.value === "scan" && (iotMenu.value || iotDrop.value)) {
+    iotMenu.value = null;
+    iotDrop.value = null;
     return true;
   }
   if (page.value === "scan") {
@@ -2178,6 +2435,7 @@ watch(page, () => saveBtns.resetAll());
 /* 进密码页、改密码页：别的页上要是还有输入框拿着焦点（系统键盘开着），在这里放掉。 */
 watch(page, (now) => { if (now === "gate" || now === "pinmenu" || now === "pinedit") blurTyping(); });
 onBeforeUnmount(() => saveBtns.dispose());
+onBeforeUnmount(() => { iotListPoll.stop(); unwatchIotShown(); unwatchIotWanted(); iotPressEnd(); dropIotScan(); });
 /* 手机键盘弹出时（焦点在文字输入框里）收起标签栏。 */
 const typing = ref(false);
 function typingTarget(el) {
@@ -2236,8 +2494,8 @@ const appVersionLong = appVersionFull(appVersionInfo);
 /* 界面热更新的修订号（h5-update.js）：这一页编译时写进去的 __H5_REV__，没热更新过是 r0。接在上面三处
  * App 版本的后面：「V3.04 · 热更新 r0」。 */
 const h5RevText = h5RevLabel(h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0));
-/* 点版本号（扫描页底部、首页底部、设置 → 关于）：手动检查 App 更新。打开 App 后的自动检查在
- * UpdateDialog.vue 里；规则见 app-update.js。 */
+/* 点版本号（扫描页底部、首页底部、设置 → 关于）：手动检查更新——只查界面热更新，不再查安装包（t481u）。
+ * 打开 App 后的自动检查在 UpdateDialog.vue 里；规则见 app-update.js。 */
 const updRef = ref(null);
 function checkAppUpdate() {
   if (updRef.value && updRef.value.check) updRef.value.check();
@@ -5204,6 +5462,26 @@ button, input { font: inherit; color: inherit; }
 .scan-list { padding-bottom: 16px; scroll-padding-bottom: 16px; }
 .iot-row span { flex: 1; min-width: 0; }
 .iot-row strong { white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
+/* t479u：长按联网卡不要弹系统的选字 / 菜单。动作菜单从底部出来，删除确认在中间；和 App 其它弹窗同一套黑底金边。 */
+.iot-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.iot-row small { display: block; }
+.iot-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.72); }
+.iot-mask.center { align-items: center; padding: 24px; }
+.iot-sheet { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; padding: 18px 16px 16px; background: #161616;
+  border: 1px solid #f5c400; border-radius: 18px; }
+.iot-sheet-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35; text-align: center; color: #f5c400; overflow-wrap: anywhere; }
+.iot-sheet-sub { margin: -6px 0 2px; font-size: 13px; text-align: center; color: #9a9a9a; }
+.iot-act { width: 100%; border-radius: 14px; padding: 14px 8px; border: 1px solid #3a3a3a; background: #000; color: #fff; font-size: 16px; }
+.iot-act.warn { color: #f0a020; }
+.iot-act.cancel { margin-top: 4px; border-color: #f5c400; }
+.iot-confirm { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; padding: 22px 16px 16px; background: #161616;
+  border: 1px solid #f0a020; border-radius: 18px; }
+.iot-confirm-text { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: #f0a020; overflow-wrap: anywhere; }
+.iot-confirm .note { margin: 0; text-align: center; }
+.ghost.iot-scan { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
+.ghost.iot-scan svg { flex: none; color: #f5c400; }
+.iot-scan-raw bdi { overflow-wrap: anywhere; word-break: break-all; }
 /* 在线页的 SN 标题：不用 .state 的 48px 大字（长 SN 会被裁掉），整串换行显示；t435u 由 26px 减到 20px。 */
 .iot-pile .iot-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; color: #fff;
   white-space: normal; overflow-wrap: anywhere; word-break: break-all; }

@@ -99,6 +99,15 @@
     iotPost: function (id, url, json) {
       post("iotPost", [id == null ? "" : String(id), url == null ? "" : String(url), json == null ? "" : String(json)]);
     },
+    /* 扫码添加联网充电桩（t479u）：原生开相机识别二维码（QrScanner.swift），结果回
+     * window.__evcScan.done(id, text, error)。labels 是页面翻译好的 {"title","hint","cancel"}（JSON 字符串）。
+     * 不走 Mock：模拟器没有相机，回 nocamera。 */
+    scanQr: function (id, labels) {
+      post("scanQr", [id == null ? "" : String(id), labels == null ? "" : String(labels)]);
+    },
+    scanQrCancel: function (id) {
+      post("scanQrCancel", [id == null ? "" : String(id)]);
+    },
     restart: function () {
       if (mockLink) {
         try { mockLink.call("shutdown", []); } catch (e) {}
@@ -107,16 +116,14 @@
     }
   };
 
-  /* App 更新检查（AC-34）：原生去读文件站「Android APP/」的目录列表，和装着的版本比，结果回
-   * window.__evcUpd.onCheck({ok, latest, current, hasNew, file})。iOS 只有这一个：没有 updDownload /
-   * updInstall，界面看到没有 updDownload 就只提示「请前往 App Store 更新」。不走 Mock。 */
-  window.EVC.updCheck = function () { post("updCheck"); };
+  /* 以前（3.0.9 – 3.05）这里有 EVC.updCheck()：原生查文件站「Android APP/」里的安装包，有新的就让页面提示
+   * 「请前往 App Store 更新」。这条功能已经去掉（t481u），检查更新只有下面的界面热更新。 */
 
   /* 界面热更新（ui/src/h5-update.js；原生是 H5Updater.swift）：和 Android 同样的六个方法。原生去查文件站上
    * 这个 App 版本的界面包、下载、核对 SHA-256、解压、切换，结果回 window.__evcH5.onCheck / onProgress /
    * onDone / onError。不走 Mock。
    * 只有原生写了 __evcInit.h5 才挂：编译期开关 EVCH5HotUpdate 关着（或 Mock 模式）时这六个方法都没有，
-   * 页面看不到 h5Check 就没有热更新这一步，安装包提示只有「知道了」，行为和以前一样。 */
+   * 页面看不到 h5Check 就没有热更新这一步，检查更新什么都不做。 */
   if (init.h5 && typeof init.h5 === "object") {
     var h5 = init.h5;
     window.EVC.h5Info = function () {

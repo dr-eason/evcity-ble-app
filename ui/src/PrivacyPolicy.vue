@@ -10,7 +10,7 @@ const extra = computed(() => policyOf(props.lang));
     <h1>EVCITY AC 隐私协议</h1>
     <p class="lead">说明安卓应用 EVCITY AC 如何处理信息。</p>
     <p class="meta">生效日期：2026 年 10 月 23 日</p>
-    <p class="meta">最近更新：2026 年 10 月 23 日</p>
+    <p class="meta">最近更新：2026 年 12 月 1 日</p>
     <p class="meta">包名：com.evcity.acv2 · 运营者：EVCITY</p>
     <p>EVCITY（“我们”）运营安卓应用 EVCITY AC，包名 com.evcity.acv2（“本应用”）。本协议说明本应用处理哪些信息、为什么处理、保存多久，以及你如何行使权利。</p>
     <p>使用本应用前请阅读本协议。安装或使用即表示你已阅读并理解本协议。若不同意，请勿使用并卸载本应用。</p>
@@ -45,7 +45,8 @@ const extra = computed(() => policyOf(props.lang));
     <h3>2.3 你联系我们时提供的信息</h3>
     <p>如果你发邮件到 xfj202309@gmail.com，我们会收到你的邮箱地址、主题、正文，以及你选择附上的说明或截图。我们用这些信息理解问题、回复，并保留该请求的记录。</p>
     <h3>2.4 本版本不收集的信息</h3>
-    <p>本版本没有用户注册，也不收集你的姓名、电话号码、身份证号、通讯录、短信、照片、日历、麦克风音频、摄像头图像、支付账户、银行卡号、广告标识画像、精确地理位置或位置轨迹。</p>
+    <p>本版本没有用户注册，也不收集你的姓名、电话号码、身份证号、通讯录、短信、照片、日历、麦克风音频、支付账户、银行卡号、广告标识画像、精确地理位置或位置轨迹。</p>
+    <p>相机只在你点「扫码添加」时打开，用来在手机上识别充电桩屏幕上的二维码，以添加联网充电桩。相机画面只在你的手机上识别，不保存，也不上传；只有识别出的设备编号（SN）存进本应用在这台手机上的列表。我们不收集相机图像。</p>
     <p>请不要通过电子邮件向我们发送身份证件、银行卡或密码。如果误发，请发邮件要求我们删除。</p>
     <h3>2.5 设备上的本地缓存</h3>
     <p>本应用可能在其私有存储中保留当前功能所需的缓存，例如你上次连接的充电设备标识，以及界面显示的会话数值。该缓存留在你的设备上，不上传到我们的服务器。清除应用数据或卸载应用即删除它。</p>
@@ -54,6 +55,7 @@ const extra = computed(() => policyOf(props.lang));
     <p><b>蓝牙。</b> BLUETOOTH、较旧安卓上的 BLUETOOTH_ADMIN、BLUETOOTH_SCAN、BLUETOOTH_CONNECT。用于通过蓝牙控制充电桩：搜索、连接、发送启动或停止，并读取状态、电流和电压。</p>
     <p><b>位置。</b> ACCESS_FINE_LOCATION、ACCESS_COARSE_LOCATION。仅在不授予位置权限就无法搜索附近设备的安卓版本上需要。只用于满足该系统限制，不用于定位或轨迹。</p>
     <p><b>附近的 Wi-Fi 设备。</b> NEARBY_WIFI_DEVICES。在适用的安卓版本上用于通过无线局域网发现设备，不用于推断你的地理位置。</p>
+    <p><b>相机。</b> CAMERA。只在你点「扫码添加」时申请，用于扫描充电桩屏幕上的二维码以添加联网充电桩。画面在手机上识别，不保存、不上传。拒绝后仍可手动输入设备编号添加。没有相机的手机也能安装本应用。</p>
     <p><b>网络和无线局域网状态。</b> INTERNET、ACCESS_NETWORK_STATE、ACCESS_WIFI_STATE、CHANGE_WIFI_STATE。用于加入充电设备所在网络，并与该设备交换命令和运行数据。</p>
     <p>你可以拒绝某项权限，也可以稍后在安卓设置中撤回。拒绝或撤回后，依赖它的功能无法使用，不依赖它的功能仍然可用。</p>
     <p>如果系统在连接期间要求前台服务或常驻通知，该通知只用于维持与充电设备的链路并显示充电状态，不额外收集个人信息。</p>
@@ -133,7 +135,7 @@ const extra = computed(() => policyOf(props.lang));
     <h1>EVCITY AC Privacy Policy</h1>
     <p class="lead">How the Android app EVCITY AC handles information.</p>
     <p class="meta">Effective date: October 23, 2026</p>
-    <p class="meta">Last updated: October 23, 2026</p>
+    <p class="meta">Last updated: December 1, 2026</p>
     <p class="meta">Package: com.evcity.acv2 · Operator: EVCITY</p>
 
     <p>EVCITY ("we", "us", or "our") operates the Android app EVCITY AC, package name com.evcity.acv2 (the "App"). This policy explains what information the App processes, why it is processed, how long it is kept, and how you can exercise your rights.</p>
@@ -183,7 +185,8 @@ const extra = computed(() => policyOf(props.lang));
     <h3>2.3 Information you provide when you contact us</h3>
     <p>If you email xfj202309@gmail.com, we receive your email address, subject, message, and anything you choose to attach, such as a description or a screenshot. We use that information to understand the issue, reply, and keep a record of the request.</p>
     <h3>2.4 Information this version does not collect</h3>
-    <p>This version has no user registration, and it does not collect your name, phone number, national identification number, contacts, SMS messages, photos, calendar, microphone audio, camera images, payment accounts, bank card numbers, advertising-identifier profiles, precise geolocation, or a location trail.</p>
+    <p>This version has no user registration, and it does not collect your name, phone number, national identification number, contacts, SMS messages, photos, calendar, microphone audio, payment accounts, bank card numbers, advertising-identifier profiles, precise geolocation, or a location trail.</p>
+    <p>The camera is opened only when you tap Scan to add, to read the QR code on a charger screen and add an online charger. The camera image is processed only on your phone and is not saved or uploaded; only the device number (SN) that is read is kept in the App's list on this phone. We do not collect camera images.</p>
     <p>Do not send us identification documents, bank cards, or passwords by email. If you sent them by mistake, email us and ask us to delete them.</p>
     <h3>2.5 Local cache on your device</h3>
     <p>The App may keep, in its private storage, a cache required for the feature you are using, such as the identifier of the charging equipment you last connected to and the session values the screen displays. That cache stays on your device. It is not uploaded to our servers. Clearing the App's data or uninstalling the App deletes it.</p>
@@ -193,6 +196,7 @@ const extra = computed(() => policyOf(props.lang));
     <p><b>Bluetooth.</b> BLUETOOTH, BLUETOOTH_ADMIN on older Android, BLUETOOTH_SCAN, and BLUETOOTH_CONNECT. Required to control a charger over Bluetooth: scan, connect, send start or stop, and read status, current, and voltage.</p>
     <p><b>Location.</b> ACCESS_FINE_LOCATION and ACCESS_COARSE_LOCATION. Required only on Android versions that will not scan for nearby devices until location is allowed. Used only to satisfy that system restriction, not for positioning or a location trail.</p>
     <p><b>Nearby Wi-Fi devices.</b> NEARBY_WIFI_DEVICES. Required on applicable Android versions to discover equipment over WLAN. Not used to infer your geographic location.</p>
+    <p><b>Camera.</b> CAMERA. Requested only when you tap Scan to add, to scan the QR code on a charger screen and add an online charger. The image is processed on the phone and is not saved or uploaded. If you deny it, you can still add a charger by typing its device number. Phones without a camera can still install the App.</p>
     <p><b>Network and WLAN state.</b> INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, and CHANGE_WIFI_STATE. Required to join the network used by the charging equipment and exchange commands and operating data.</p>
     <p>You may deny a permission, and you may withdraw it later in Android settings. After you deny or withdraw it, features that depend on it will not work. Features that do not depend on it remain available.</p>
     <p>If the system requires a foreground service or an ongoing notification while a connection is active, that notification only keeps the link to the charging equipment and shows charging status. It does not collect additional personal information.</p>

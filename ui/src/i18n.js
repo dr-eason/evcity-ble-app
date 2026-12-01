@@ -196,7 +196,7 @@ const en = {
   "拨码1 为 OFF 时生效。打开后漏电不再停止充电，断电后仍然有效": "Applies while DIP 1 is OFF. When on, a leak does not stop charging. Kept across power loss.",
   "打开后，还没开始充电时，首页右侧显示这个二维码。开始充电后恢复电压、电流、功率、电量和时长。关闭则不显示。断电后仍然有效。": "When on, and charging has not started, the right side of the home screen shows this QR code. After charging starts, voltage, current, power, energy, and duration return. Off hides it. Kept across power loss.",
   "开启屏幕二维码": "Show screen QR",
-  "内容为空时即使打开也不显示": "An empty code is not shown, even if this is on",
+  "内容为空时即使打开也不显示": "An empty code is not shown, even if this is on", "留空则显示设备的 6 位 SN（蓝牙名 EVC_ 后面那 6 位）": "If left empty, the device's 6-character SN is shown (the 6 characters after EVC_ in the Bluetooth name)",
   "二维码内容": "QR content",
   "最长 47 个字符": "Up to 47 characters",
   "打开后，遥测串口每秒发送一帧遥测。关闭后，这路串口不再发送任何遥测数据。断电后仍然有效。": "When on, the telemetry port sends one frame each second. When off, that port sends no telemetry. Kept across power loss.",

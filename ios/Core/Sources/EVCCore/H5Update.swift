@@ -176,7 +176,7 @@ public enum H5UpdateRules {
     }
 
     /// 目录列表 HTML → 名字合规矩的热更新包（子目录不要，重复的只留一个）。不是列表页返回 nil。
-    /// 和 AppUpdateRules.parseListing 读的是同一种页面。
+    /// 读的是文件站的目录列表页（和 Android 的 H5Updater 一样）。
     public static func parseListing(_ html: String) -> [String]? {
         var names: [String] = []
         var rows = 0

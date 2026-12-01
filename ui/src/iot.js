@@ -41,13 +41,22 @@
  *   原生 → JS：window.__evcIot.done(id, status, bodyText, error)   status 0 = 没拿到响应，error 说原因
  * 老壳子没有 EVC.iotPost：页面写“需要升级 App”，不假装在线。 */
 
+import { ALIAS_MAX, cleanAlias } from "./device-alias.js";
+
 export const IOT_API_BASE = "http://ocpp.evcity.cc:8896/api";
 export const IOT_API_ALLOWED = Object.freeze([IOT_API_BASE]);
-/* 原生的连接 10 秒、读 15 秒；页面自己再兜一个总超时。 */
+/* 远程启停、远程升级这类单发的命令：原生的连接 10 秒、读 15 秒，页面自己再兜一个总超时。 */
 export const IOT_TIMEOUT_MS = 30000;
-/* 实时页轮询间隔、列表刷新的最短间隔。 */
-export const IOT_POLL_MS = 5000;
-export const IOT_LIST_MIN_MS = 10000;
+/* 轮询（t476u）：扫描页的在线列表、联网充电桩详情页都是“串行循环”，不用 setInterval，两轮不重叠：
+ *   一轮有应答（含 success: false、HTTP 错误码、"too large"）→ 隔 IOT_LIST_GAP_MS / IOT_PILE_GAP_MS 再开下一轮；
+ *   一轮超时（IOT_POLL_TIMEOUT_MS，页面自己计时，见 iotPost 的 opts.timeoutMs）→ 立即开下一轮；
+ *   其它网络错误（手机没网等）→ 同样隔一个间隔再试，不空转；
+ *   老壳子没有 iotPost（"unsupported"）、地址不在白名单（"blocked"）→ 循环自己停，下次回到页面再试一轮。
+ * 原生的超时比 10 秒长（连接 10 秒、读 15 秒）：10 秒以 JS 为准，超时后那条请求的结果晚到也丢掉
+ * （iotPost 里 waits[id] 已删，done 找不到就不管）。 */
+export const IOT_POLL_TIMEOUT_MS = 10000;
+export const IOT_LIST_GAP_MS = 1000;
+export const IOT_PILE_GAP_MS = 2000;
 /* 存在手机上的已添加列表。 */
 export const IOT_STORE_KEY = "evc.iot.piles";
 export const IOT_MAX_PILES = 50;
@@ -75,7 +84,18 @@ export function storedSn(text) {
   return sn;
 }
 
-/* 读出来的列表：[{ sn, addedAt }]，坏的条目丢掉，重复的只留第一条。 */
+/* 本机显示名（t479u）：只存在这台手机的列表条目里（字段 name），不发到充电桩、不发到服务器。规则和蓝牙别名
+ * 一样（device-alias.js 的 cleanAlias：去首尾空白、不收控制字符、最长 IOT_NAME_MAX 个字）；空的就不写这个字段。 */
+export const IOT_NAME_MAX = ALIAS_MAX;
+
+function okName(name) {
+  if (typeof name !== "string" || !name) return false;
+  const got = cleanAlias(name);
+  return !got.error && got.value === name;
+}
+
+/* 读出来的列表：[{ sn, addedAt, name? }]，坏的条目丢掉，重复的只留第一条。老的 { sn, addedAt } 照读；
+ * 坏的名称只丢名称，不丢这一台。 */
 export function normalPiles(raw) {
   const out = [];
   const seen = new Set();
@@ -84,7 +104,9 @@ export function normalPiles(raw) {
     const sn = typeof raw === "string" ? storedSn(raw) : "";
     if (!sn || seen.has(sn) || out.length >= IOT_MAX_PILES) return;
     seen.add(sn);
-    out.push({ sn, addedAt: Number.isFinite(item && item.addedAt) ? item.addedAt : 0 });
+    const pile = { sn, addedAt: Number.isFinite(item && item.addedAt) ? item.addedAt : 0 };
+    if (item && typeof item === "object" && okName(item.name)) pile.name = item.name;
+    out.push(pile);
   });
   return out;
 }
@@ -118,6 +140,107 @@ export function addPile(list, text, now) {
 
 export function removePile(list, sn) {
   return normalPiles(list).filter((item) => item.sn !== sn);
+}
+
+/* 改一台（t479u，扫描页长按 →「修改」）：updatePile(list, oldSn, { sn, name })，本机显示名和 SN。返回 { list, error, sn }：sn 是改完以后的 SN。
+ *   - SN 和原来一样（逐字）就不改，老规则存下的长短不一的条目也能只改名称；换了 SN 走添加时同一条 6 位规则，
+ *     和别的条目重复不收（和自己相同不算重复）。
+ *   - 名称：cleanAlias 的规则，留空就去掉名称（列表回到只显示 SN）。
+ *   - addedAt 和在列表里的位置不变。 */
+export function updatePile(list, oldSn, edit) {
+  const piles = normalPiles(list);
+  const at = piles.findIndex((item) => item.sn === oldSn);
+  if (at < 0) return { list: piles, error: "列表里没有这台桩", sn: "" };
+  const want = edit && typeof edit === "object" ? edit : {};
+  const typed = String(want.sn == null ? oldSn : want.sn).trim();
+  let sn = oldSn;
+  if (typed !== oldSn) {
+    sn = cleanSn(typed);
+    if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_", sn: oldSn };
+    if (piles.some((item, i) => i !== at && item.sn === sn)) return { list: piles, error: "这个 SN 已经在列表里", sn: oldSn };
+  }
+  const name = cleanAlias(want.name);
+  if (name.error) return { list: piles, error: name.error, sn: oldSn };
+  const next = { sn, addedAt: piles[at].addedAt };
+  if (name.value) next.name = name.value;
+  const out = piles.slice();
+  out[at] = next;
+  return { list: out, error: "", sn };
+}
+
+/* 列表卡片上显示什么：有名称时标题是名称、副标题是 SN；没有名称只显示 SN（和蓝牙卡有别名时一样）。 */
+export function pileLabel(item) {
+  const sn = String((item && item.sn) || "");
+  const name = item && okName(item.name) ? item.name : "";
+  return { title: name || sn, sn, named: !!name };
+}
+
+/* ---- 扫码添加（t479u）----
+ * 充电桩屏幕上的二维码默认就是 6 位 SN（AC06 固件 t478u），用户也可能改成任意字符串。从扫到的文本里取 SN：
+ *   1. 去首尾空白后本身就是 6 位英文字母或数字：原样用（不改大小写，和 cleanSn 一样）；
+ *   2. EVC_XXXXXX / EVCM_XXXXXX（前缀不分大小写）：取后面 6 位；
+ *   3. 网址：先看查询参数 sn（不分大小写），再看路径最后一段（例如 ws://…/ocpp16/A1B2C3），每一段按 1、2 认，
+ *      最后是只有一个像 SN 的查询参数值；网址里取不到就算取不到，不再往下按文字找；
+ *   4. 其余文字：写明 SN 的（SN:A1B2C3、SN=A1B2C3）优先；否则找单独出现的 6 位（前后不是字母数字），
+ *      只有一个才算；有几个时只留带数字的，还多于一个就不猜。
+ * 取不到返回 ""。太长（超过 IOT_SCAN_MAX 个字符）的不看。 */
+export const IOT_SCAN_MAX = 512;
+
+function snOfToken(text) {
+  const t = String(text == null ? "" : text).trim();
+  const sn = cleanSn(t);
+  if (sn) return sn;
+  const m = /^EVCM?_([0-9A-Za-z]{6})$/i.exec(t);
+  return m ? m[1] : "";
+}
+
+/* 网址：返回 null 表示不是网址（接着按文字认）；是网址就只按网址的规则认，取不到是 ""（不在整串里乱找 6 位，
+ * 免得把 %42、端口号之类的拼出一个 SN）。顺序：查询参数 sn → 路径最后一段 → 只有一个查询参数值像 SN。 */
+function snOfUrl(text) {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text) || typeof URL !== "function") return null;
+  let url;
+  try { url = new URL(text); } catch (e) { return null; }
+  const values = [];
+  for (const [key, value] of url.searchParams) {
+    const sn = snOfToken(value);
+    if (key.toLowerCase() === "sn" && sn) return sn;
+    if (sn && !values.includes(sn)) values.push(sn);
+  }
+  const parts = url.pathname.split("/").filter((part) => part);
+  if (parts.length) {
+    let last = parts[parts.length - 1];
+    try { last = decodeURIComponent(last); } catch (e) { last = ""; }
+    const sn = snOfToken(last);
+    if (sn) return sn;
+  }
+  return values.length === 1 ? values[0] : "";
+}
+
+export function extractSn(text) {
+  const t = String(text == null ? "" : text).trim();
+  if (!t || t.length > IOT_SCAN_MAX) return "";
+  const direct = snOfToken(t);
+  if (direct) return direct;
+  const fromUrl = snOfUrl(t);
+  if (fromUrl !== null) return fromUrl;
+  const labeled = /(?:^|[^0-9A-Za-z])SN\s*[:=：]?\s*(?:EVCM?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z])/i.exec(t);
+  if (labeled) return labeled[1];
+  const found = [];
+  for (const m of t.matchAll(/(?:^|[^0-9A-Za-z_])(?:EVCM?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z_])/gi)) {
+    if (!found.includes(m[1])) found.push(m[1]);
+  }
+  if (found.length === 1) return found[0];
+  const withDigit = found.filter((sn) => /[0-9]/.test(sn));
+  return withDigit.length === 1 ? withDigit[0] : "";
+}
+
+/* 扫到一段文本 → 加进列表。返回 { list, error, sn }：sn 是取出来的 SN（取不到是 ""）；取不到给“二维码里没有
+ * 找到 6 位设备 SN”，取到了走 addPile（同一套 6 位规则、重复检查、50 台上限）。 */
+export function scanAdd(list, text, now) {
+  const sn = extractSn(text);
+  if (!sn) return { list: normalPiles(list), error: "二维码里没有找到 6 位设备 SN", sn: "" };
+  const got = addPile(list, sn, now);
+  return { list: got.list, error: got.error, sn };
 }
 
 /* ---- 请求 ---- */
@@ -479,6 +602,104 @@ export function iotPost(url, body, opts) {
   });
 }
 
+/* ---- 串行轮询（t476u）---- */
+
+/* 一轮的结果 → 下一轮之前等多少毫秒：超时 0（立即），停 null，其余 gapMs。 */
+export function pollGap(result, gapMs) {
+  const error = result && result.error;
+  if (error === "timeout") return 0;
+  if (error === "unsupported" || error === "blocked") return null;
+  return gapMs;
+}
+
+/* 串行循环：round() 发一轮请求、自己处理结果，返回（Promise）iotPost 的结果（fallback 也算在同一轮里，返回最后
+ * 那条的结果）；循环按 pollGap 决定什么时候开下一轮。
+ *   start()  开（已经在跑就不管）；上一轮还没回来时不另开，等它回来接着排。
+ *   stop()   停：不再排下一轮。正在路上的那一轮照样回来（结果由 round 自己决定要不要用），回来后不再排。
+ *   kick()   尽快开一轮：空闲就马上开；正在跑就让这一轮回来后不等间隔、马上开下一轮。没在跑就等于 start()。
+ *   running() / busy()  测试和调用方看状态。
+ * opts.setTimeout / clearTimeout 给测试换假的（默认全局的）。 */
+export function createPoller(round, gapMs, opts) {
+  const o = opts || {};
+  const later = o.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+  const cancel = o.clearTimeout || ((id) => clearTimeout(id));
+  let on = false;
+  let inFlight = false;
+  let again = false;
+  let timer = null;
+  function schedule(ms) {
+    if (timer !== null) cancel(timer);
+    timer = later(tick, ms);
+  }
+  async function tick() {
+    timer = null;
+    if (!on || inFlight) return;
+    inFlight = true;
+    again = false;
+    let result;
+    try {
+      result = await round();
+    } catch (e) {
+      result = { status: 0, body: "", error: "network" };
+    }
+    inFlight = false;
+    if (!on) return;
+    const gap = again ? 0 : pollGap(result, gapMs);
+    again = false;
+    if (gap === null) {
+      on = false;
+      return;
+    }
+    schedule(gap);
+  }
+  return {
+    start() {
+      if (on) return;
+      on = true;
+      if (!inFlight) schedule(0);
+    },
+    stop() {
+      on = false;
+      again = false;
+      if (timer !== null) cancel(timer);
+      timer = null;
+    },
+    kick() {
+      on = true;
+      if (inFlight) again = true;
+      else schedule(0);
+    },
+    running: () => on,
+    busy: () => inFlight,
+  };
+}
+
+/* App 在前台吗（t476u：切到后台停轮询，回来再开）。看 document.visibilityState，加上 pagehide / pageshow
+ * （iOS WKWebView 切后台、Android WebView 的窗口不可见时都会报）。返回取消监听的函数。 */
+export function watchAppVisible(win, onChange) {
+  const doc = win && win.document;
+  if (!doc || typeof doc.addEventListener !== "function") return () => {};
+  const vis = () => onChange(doc.visibilityState !== "hidden");
+  const show = () => onChange(true);
+  const hide = () => onChange(false);
+  doc.addEventListener("visibilitychange", vis);
+  if (typeof win.addEventListener === "function") {
+    win.addEventListener("pageshow", show);
+    win.addEventListener("pagehide", hide);
+  }
+  return () => {
+    doc.removeEventListener("visibilitychange", vis);
+    if (typeof win.removeEventListener === "function") {
+      win.removeEventListener("pageshow", show);
+      win.removeEventListener("pagehide", hide);
+    }
+  };
+}
+export function appVisibleNow(win) {
+  const doc = win && win.document;
+  return !(doc && doc.visibilityState === "hidden");
+}
+
 /* 桥的结果 → 界面上的一句话（中文是键）。拿到了 2xx 返回 ""。 */
 export function failText(result) {
   if (!result) return "无法连接服务器，请检查手机网络后重试";
@@ -500,7 +721,7 @@ export function listBadge(state) {
   return { badge: "查询中", kind: "busy" };
 }
 
-/* 把 GetClientListOnline 的结果铺到列表上：返回 { sn → state }。查失败（parse 是 null）的每一台都是 "error"。 */
+/* 把 GetClientListInfo 的结果铺到列表上：返回 { sn → state }。查失败（parse 是 null）的每一台都是 "error"。 */
 export function onlineStates(list, result) {
   const out = {};
   const piles = normalPiles(list);

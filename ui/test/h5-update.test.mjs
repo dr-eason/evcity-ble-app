@@ -540,13 +540,13 @@ test("iOS shim 真跑一遍：原生写了 __evcInit.h5 才挂六个 h5* 方法�
   assert.deepEqual(readH5Info(evc), { rev: 0, src: "builtin", reloaded: false, rolledBack: true });
   ({ evc } = runShim({ h5: {} }));
   assert.deepEqual(readH5Info(evc), { rev: 0, src: "builtin", reloaded: false, rolledBack: false });
-  /* 关着（原生没写 h5）：六个方法都不挂，页面没有热更新这一步；安装包检查照旧。 */
+  /* 关着（原生没写 h5）：六个方法都不挂，页面没有热更新这一步；安装包检查已经去掉（t481u），updCheck 也没有。 */
   for (const init of [{ appVersion: "3.04" }, { appVersion: "3.04", h5: null }, { appVersion: "3.04", h5: false }, { h5: "yes" }]) {
     ({ evc, posted } = runShim(init));
     for (const name of H5_BRIDGE) assert.equal(evc[name], undefined, name + " " + JSON.stringify(init));
     assert.equal(h5Platform(evc), false);
     assert.equal(readH5Info(evc), null);
-    assert.equal(typeof evc.updCheck, "function");
+    assert.equal(evc.updCheck, undefined);
   }
   /* Mock BLE 的假充电桩不提供、也不盖掉这几个方法。 */
   const mock = read(resolve(IOS, "App/Resources/Bridge/mock-evc.js"));

@@ -93,6 +93,11 @@ public enum BridgeCall: Equatable {
     /// 联网充电桩（AC-69）：让原生 POST 一段 JSON 到 IOT V2 接口。地址合不合格在处理时用 IotRules 查
     /// （不合格回页面 "blocked"）。结果回 window.__evcIot.done(id, status, bodyText, error)。
     case iotPost(id: String, url: String, json: String)
+    /// 扫码添加联网充电桩（t479u，ScanRules）：打开原生扫码界面。labels 是页面翻译好的字（已经过 ScanRules 收拾）。
+    /// 结果回 window.__evcScan.done(id, text, error)。
+    case scanQr(id: String, labels: ScanLabels)
+    /// 收起还开着的扫码界面（只认正在扫的那个 id），回 cancel。
+    case scanQrCancel(id: String)
     /// 界面热更新（H5Update.swift、App 的 H5Updater.swift）：查有没有新的界面包。结果回 window.__evcH5.onCheck。
     case h5Check
     /// 下载、核对、解压、切换刚查到的那个包。文件名不合规矩的在解析时就丢掉。
@@ -182,6 +187,16 @@ public enum BridgeCall: Equatable {
                 return nil
             }
             return .iotPost(id: id, url: url, json: json)
+        case "scanQr":
+            guard let id = text(0) else {
+                return nil
+            }
+            return .scanQr(id: ScanRules.cleanId(id), labels: ScanLabels.parse(text(1) ?? ""))
+        case "scanQrCancel":
+            guard let id = text(0) else {
+                return nil
+            }
+            return .scanQrCancel(id: ScanRules.cleanId(id))
         case "h5Check":
             return .h5Check
         case "h5Download":

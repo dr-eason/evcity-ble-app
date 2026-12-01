@@ -1,6 +1,7 @@
 <!-- 联网充电桩（AC-69）：按 SN 走 IOT V2 的 HTTP 接口（iot.js），不走蓝牙。查在线、选枪、开始 / 停止充电、
-     看充电过程（每 IOT_POLL_MS 刷新一次）。离线时开始、停止都不能点。远程升级（AC-71）在设置子页（view =
-     "settings"，App.vue 顶栏齿轮进去，t442u），轮询在两页都照常跑。 -->
+     看充电过程（串行轮询，t476u：有应答隔 IOT_PILE_GAP_MS = 2 秒再查，10 秒没应答立即再查，见 iot.js 的
+     createPoller）。离线时开始、停止都不能点。远程升级（AC-71）在设置子页（view = "settings"，App.vue 顶栏齿轮
+     进去，t442u），轮询在两页都照常跑；App 切到后台时暂停，回来接着查。 -->
 <template>
   <section class="body iot-pile">
     <!-- 长 SN 不能被 .state 的 48px 大字裁掉：用自己的标题样式，整串换行显示（App.vue 的 .iot-title）。
@@ -76,8 +77,9 @@ import CloudFw from "./CloudFw.vue";
 import { cloudGet } from "./cloud-fw.js";
 import { SENT_UPDATE, kindFor, loadKinds, localCheck, locateOnServer, reqUpdateFirmware, saveKind, verifyCloudPick } from "./remote-fw.js";
 import {
-  IOT_API_BASE, IOT_POLL_MS, SENT_START, SENT_STOP, actionNote, canStart, canStop, failText, fmt, fmtDuration, fmtEnergy,
-  fmtPower, gunsOf, iotPost, mergeGun, parseAction, parseGun, parseInfo, reqGun, reqInfo, reqStart, reqStop, statusText,
+  IOT_API_BASE, IOT_PILE_GAP_MS, IOT_POLL_TIMEOUT_MS, SENT_START, SENT_STOP, actionNote, appVisibleNow, canStart, canStop,
+  createPoller, failText, fmt, fmtDuration, fmtEnergy, fmtPower, gunsOf, iotPost, mergeGun, parseAction, parseGun, parseInfo,
+  reqGun, reqInfo, reqStart, reqStop, statusText, watchAppVisible,
 } from "./iot.js";
 
 const props = defineProps({
@@ -100,8 +102,8 @@ const actionMsg = ref("");
 const actionWarn = ref(false);
 const askRemove = ref(false);
 const now = ref(Date.now());
-let pollTimer = null;
 let clockTimer = null;
+let unwatchVisible = () => {};
 let alive = true;
 
 const online = computed(() => !!(info.value && info.value.online));
@@ -115,39 +117,40 @@ const gun = computed(() => guns.value.find((g) => g.connectorId === gunId.value)
 const startOk = computed(() => canStart(online.value, gun.value));
 const stopOk = computed(() => canStop(online.value, gun.value));
 
-let inFlight = false;
+/* 一轮查询（串行轮询的一轮，createPoller 保证两轮不重叠）。返回这一轮最后一条请求的结果，循环按它定下一轮：
+   有应答隔 2 秒，超时（10 秒，页面自己计）立即。 */
+const pollOpts = { timeoutMs: IOT_POLL_TIMEOUT_MS };
 async function refresh() {
-  if (inFlight) return;           /* 上一次还没回来：这一拍不叠着发 */
-  inFlight = true;
-  let result = await iotPost(IOT_API_BASE, reqInfo(props.sn));
+  let result = await iotPost(IOT_API_BASE, reqInfo(props.sn), pollOpts);
   let single = false;
   /* GetClientInfo 带着整单的历史计量，长单会超过原生的 256 KB 上限（"too large"）：改查选中的这一把枪
-     （GetClientGunInfo，只有当前值），别的枪沿用上一次的。 */
+     （GetClientGunInfo，只有当前值），别的枪沿用上一次的。算在同一轮里。 */
   if (alive && result && result.error === "too large") {
     single = true;
-    result = await iotPost(IOT_API_BASE, reqGun(props.sn, gunId.value));
+    result = await iotPost(IOT_API_BASE, reqGun(props.sn, gunId.value), pollOpts);
   }
-  inFlight = false;
-  if (!alive) return;
+  if (!alive) return result;
   loading.value = false;
   const why = failText(result);
   if (why) {
     errorText.value = why;
     errorCode.value = result.status;
-    return;
+    return result;
   }
   const got = single ? parseGun(result.body, props.sn) : parseInfo(result.body, props.sn);
   if (got.error) {
     /* 文档 20261201：查不到的 SN 也是 success、online false；失败只剩“参数错误”之类，原文照写。 */
     errorText.value = got.error === "server" ? "服务器没有接受：{msg}" : "服务器返回的内容看不懂，请稍后重试";
     errorMsg.value = got.message || "";
-    return;
+    return result;
   }
   errorText.value = "";
   const next = single ? mergeGun(info.value, props.sn, got) : got;
   info.value = next;
   if (!gunsOf(next).some((g) => g.connectorId === gunId.value)) gunId.value = gunsOf(next)[0].connectorId;
+  return result;
 }
+const poller = createPoller(refresh, IOT_PILE_GAP_MS);
 
 async function act(body, sent) {
   if (busy.value) return;
@@ -170,7 +173,7 @@ async function act(body, sent) {
   actionText.value = note.text;
   actionMsg.value = note.vars ? note.vars.msg : "";
   actionWarn.value = note.warn;
-  refresh();
+  poller.kick();                  /* 马上查一次状态；正在查的那一轮回来后立即再查，不叠着发 */
 }
 
 /* 地址按 “/” 切成几段（每段带着结尾的 “/”），模板在每段后面放 <wbr>，长地址只在 “/” 处断行。
@@ -294,17 +297,20 @@ async function sendUpdate() {
   }
   const note = actionNote(parseAction(result.body), SENT_UPDATE);
   setFwNote(note.text, note.warn, note.vars);
-  if (note.warn) refresh();
+  if (note.warn) poller.kick();
 }
 
 onMounted(() => {
-  refresh();
-  pollTimer = setInterval(refresh, IOT_POLL_MS);
+  const win = typeof window !== "undefined" ? window : null;
+  if (appVisibleNow(win)) poller.start();
+  /* 切到后台停，回来接着查（立即一轮）。进出设置子页（view 变）不影响。 */
+  unwatchVisible = watchAppVisible(win, (shown) => { if (!alive) return; if (shown) poller.start(); else poller.stop(); });
   clockTimer = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 onUnmounted(() => {
   alive = false;
-  clearInterval(pollTimer);
+  poller.stop();
+  unwatchVisible();
   clearInterval(clockTimer);
 });
 </script>

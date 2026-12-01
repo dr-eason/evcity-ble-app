@@ -13,9 +13,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  IOT_API_ALLOWED, IOT_API_BASE, IOT_MAX_PILES, IOT_POLL_MS, IOT_SN_LEN, IOT_STORE_KEY, SENT_START, SENT_STOP, actionNote, addPile, canStart,
-  canStop, cleanSn, failText, fmtDuration, fmtEnergy, fmtPower, gunsOf, iotPost, iotTime, iotUrlAllowed, listBadge, loadPiles, mergeGun,
-  normalPiles, onlineStates, parseAction,
+  IOT_API_ALLOWED, IOT_API_BASE, IOT_LIST_GAP_MS, IOT_MAX_PILES, IOT_PILE_GAP_MS, IOT_POLL_TIMEOUT_MS, IOT_SN_LEN, IOT_STORE_KEY, SENT_START, SENT_STOP, actionNote, addPile, canStart,
+  canStop, cleanSn, createPoller, failText, fmtDuration, fmtEnergy, fmtPower, gunsOf, iotPost, iotTime, iotUrlAllowed, listBadge, loadPiles, mergeGun,
+  normalPiles, onlineStates, parseAction, pollGap,
   parseGun, parseInfo, parseOnline, removePile, reqGun, reqInfo, reqOnline, reqStart, reqStop, savePiles, statusText, storedSn, unwrap,
 } from "../src/iot.js";
 import { IOT_KEYS, IOT_LANGS, IOT_ROWS, iotPacks } from "../src/packs-iot.js";
@@ -110,12 +110,15 @@ test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡
   assert.ok(!/scan-scroll|iot-list|group-title/.test(scan), "没有第二个滚动区、没有小节标题");
   assert.ok(!scan.includes("附近的蓝牙充电桩"));
   /* 两种卡同一套样式；联网卡用小标「联网充电桩」和在线 / 离线徽章区分。 */
-  assert.match(scan, /<button v-for="item in iotRows" :key="'iot-' \+ item\.sn" class="card device pile iot-row" @click="openIot\(item\.sn\)">/);
+  /* t479u：单击走 iotTap（长按弹过菜单的那一下不进详情，其余照常 openIot）；长按的几个指针事件只挂在联网卡上。 */
+  assert.match(scan, /<button v-for="item in iotRows" :key="'iot-' \+ item\.sn" class="card device pile iot-row" @click="iotTap\(item\.sn\)"\s+@pointerdown="iotPressStart\(\$event, item\.sn\)"/);
   assert.match(scan, /<button v-for="item in scanRows" :key="item\.addr" class="card device pile"/);
   const iotCard = scan.slice(iotAt, bleAt);
-  assert.match(iotCard, /<strong dir="ltr">\{\{ item\.sn \}\}<\/strong>\s*<b class="kind">\{\{ t\('联网充电桩'\) \}\}<\/b>/);
+  /* t479u：有本机名称时标题是名称、副标题是 SN；没有名称只显示 SN。 */
+  assert.match(iotCard, /<strong v-if="item\.named">\{\{ item\.title \}\}<\/strong>\s*<strong v-else dir="ltr">\{\{ item\.sn \}\}<\/strong>\s*<b class="kind">\{\{ t\('联网充电桩'\) \}\}<\/b>\s*<small v-if="item\.named" dir="ltr">\{\{ item\.sn \}\}<\/small>/);
   assert.match(iotCard, /<em class="iot-badge" :class="'iot-' \+ item\.kind">/);
   assert.ok(!iotCard.includes("scanRows") && !scan.slice(bleAt, dockStart).includes("iotRows"));
+  assert.ok(!/iotPress|contextmenu/.test(scan.slice(bleAt, dockStart)), "蓝牙卡没有长按菜单");
   /* AC-70 的别名只在蓝牙卡上。 */
   assert.ok(scan.slice(bleAt, dockStart).includes("shownName(item).name"));
   /* 底部：主按钮通栏，添加和「没搜到，关闭重试」并排。 */
@@ -131,7 +134,7 @@ test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡
   assert.match(vue, /t\('添加联网充电桩'\)/);
   assert.match(vue, /<IotPile v-else-if="page === 'iot'/);
   /* 返回键、系统返回都回扫描页。 */
-  assert.match(vue, /if \(page\.value === "iot" \|\| page\.value === "iotadd"\) \{\s*leaveIot\(\);/);
+  assert.match(vue, /if \(page\.value === "iot" \|\| page\.value === "iotadd" \|\| page\.value === "iotedit"\) \{\s*leaveIot\(\);/);
   assert.ok(vue.includes("t('通讯协议')"), "「通讯协议」不能改回去");
 });
 
@@ -476,7 +479,13 @@ test("12 种语言配齐；页面和 iot.js 里用到的中文都有译文", () 
   const vue = ui("src/App.vue");
   const scanPart = vue.slice(vue.indexOf(`<section v-if="page === 'scan'"`), vue.indexOf(`<section v-else-if="page === 'iotadd'"`));
   const iotPart = scanPart.slice(scanPart.indexOf('v-for="item in iotRows"'), scanPart.indexOf('v-for="item in scanRows"')) +
+    vue.slice(vue.indexOf("<!-- t479u：联网卡长按后的动作菜单"), vue.indexOf("</main>")) +
     vue.slice(vue.indexOf('<section v-else-if="page === \'iotadd\'"'), vue.indexOf('<section v-else-if="page === \'charge\'"'));
+  /* t479u：扫码的提示（qr-scan.js）、扫码界面上的字、修改页标题。 */
+  const qr = ui("src/qr-scan.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const m of qr.matchAll(/"([^"\n]+)"/g)) if (CJK.test(m[1])) used.add(m[1]);
+  for (const m of vue.matchAll(/\bt\("([^"]+)"\)/g)) if (/扫码|二维码/.test(m[1])) used.add(m[1]);
+  used.add("修改联网充电桩");
   for (const m of iotPart.matchAll(/\bt\('([^']+)'/g)) if (CJK.test(m[1])) used.add(m[1]);
   for (const key of ["添加联网充电桩", "联网充电桩"]) used.add(key);
   assert.ok(used.size > 30, String(used.size));
@@ -492,13 +501,13 @@ test("12 种语言配齐；页面和 iot.js 里用到的中文都有译文", () 
   }
 });
 
-test("t434u：在线页不再写「不用蓝牙。每 5 秒刷新一次」，表里也没有这条；仍每 IOT_POLL_MS 刷新", () => {
+test("t434u：在线页不再写「不用蓝牙。每 5 秒刷新一次」，表里也没有这条；t476u 起详情页是串行轮询，不用 setInterval", () => {
   const pile = ui("src/IotPile.vue");
   const gone = "联网充电桩通过服务器控制，不用蓝牙。每 5 秒刷新一次";
   assert.ok(!pile.includes(gone) && !ui("src/packs-iot.js").includes(gone) && !ui("src/App.vue").includes(gone));
   assert.ok(!IOT_KEYS.includes(gone));
-  assert.match(pile, /setInterval\(refresh, IOT_POLL_MS\)/);
-  assert.equal(IOT_POLL_MS, 5000);
+  assert.ok(!/setInterval\(refresh/.test(pile) && !pile.includes("IOT_POLL_MS"));
+  assert.match(pile, /const poller = createPoller\(refresh, IOT_PILE_GAP_MS\);/);
 });
 
 test("t435u：顶栏页标题（AC06、M01 共用 .sub）和在线页 SN 标题变小，长标题换行不裁；.state 不动", () => {
@@ -579,10 +588,11 @@ test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 /
       },
     },
   });
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  await flush();
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const step = async (ms) => { await flush(); t.mock.timers.tick(ms); await flush(); };
+  await step(0);
   app.click((n) => n.props.class && String(n.props.class).includes("iot-row"));
-  await flush();
+  await step(0);
   assert.match(app.text(), /开始充电/);
   assert.ok(!/远程升级/.test(app.text()), "在线页没有远程升级");
   const gear = app.buttons((n) => n.props["aria-label"] === "设置");
@@ -595,9 +605,8 @@ test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 /
   assert.match(app.text(), /汽车桩 AC06/);
   assert.ok(!/开始充电|从列表删除/.test(app.text()), "子页没有开始 / 停止、删除");
   assert.match(app.text(), /A1B2C3/, "子页上也看得出是哪台桩");
-  /* 子页里 5 秒轮询照常。 */
-  t.mock.timers.tick(5000);
-  await flush();
+  /* 子页里轮询照常（有应答隔 IOT_PILE_GAP_MS 再查）。 */
+  await step(IOT_PILE_GAP_MS);
   assert.ok(posts.filter((c) => c === "GetClientInfo").length > before, "进子页不停轮询");
   /* 返回：先回在线页，再返回才回扫描页。 */
   app.click("返回");
@@ -638,23 +647,321 @@ test("文档 20261201 页面：开始遇到离线写“命令没有下发”；�
       },
     },
   });
-  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-  await flush();
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const step = async (ms) => { await flush(); t.mock.timers.tick(ms); await flush(); };
+  await step(0);
   assert.ok(sent.some((r) => r.cmd === "GetClientListInfo"), "扫描页的在线标记用 GetClientListInfo");
   assert.ok(!sent.some((r) => r.cmd === "GetClientListOnline"));
   app.click((n) => n.props.class && String(n.props.class).includes("iot-row"));
-  await flush();
+  await step(0);
   app.click("开始充电");
-  await flush();
+  await step(0);
   assert.deepEqual(sent.filter((r) => r.cmd === "RemoteStartTransaction")[0].data, { sn: "A1B2C3", connectorId: 1 });
   assert.match(app.text(), /平台上这台充电桩不在线，命令没有下发/);
   assert.ok(!/Client not found/.test(app.text()), "不把平台的英文原文直接给用户");
   charging = true;
-  t.mock.timers.tick(5000);
-  await flush();
+  await step(IOT_PILE_GAP_MS);
   app.click("停止充电");
-  await flush();
+  await step(0);
   assert.deepEqual(sent.filter((r) => r.cmd === "RemoteStopTransaction")[0].data, { sn: "A1B2C3", connectorId: 1 });
   assert.ok(app.text().includes(SENT_STOP));
+  app.close();
+});
+
+/* ---- t476u：串行轮询 ---- */
+test("t476u 常量：轮询超时 10 秒（页面自己计），列表有应答隔 1 秒，详情隔 2 秒；没有 10 秒节流常量了", async () => {
+  assert.equal(IOT_POLL_TIMEOUT_MS, 10000);
+  assert.equal(IOT_LIST_GAP_MS, 1000);
+  assert.equal(IOT_PILE_GAP_MS, 2000);
+  const mod = await import("../src/iot.js");
+  assert.equal(mod.IOT_LIST_MIN_MS, undefined);
+  assert.equal(mod.IOT_POLL_MS, undefined);
+  /* 两处轮询的请求都带 10 秒超时。 */
+  assert.match(ui("src/App.vue"), /iotPost\(IOT_API_BASE, reqOnline\(list\), \{ timeoutMs: IOT_POLL_TIMEOUT_MS \}\)/);
+  const pile = ui("src/IotPile.vue");
+  assert.match(pile, /const pollOpts = \{ timeoutMs: IOT_POLL_TIMEOUT_MS \};/);
+  assert.match(pile, /iotPost\(IOT_API_BASE, reqInfo\(props\.sn\), pollOpts\)/);
+  assert.match(pile, /iotPost\(IOT_API_BASE, reqGun\(props\.sn, gunId\.value\), pollOpts\)/);
+  assert.ok(!ui("src/App.vue").includes("IOT_LIST_MIN_MS"));
+});
+
+test("pollGap：有应答（含 HTTP 错误、too large、success:false）隔间隔；超时 0；没网隔间隔；老壳子 / 白名单外停", () => {
+  assert.equal(pollGap({ status: 200, body: "{}", error: "" }, 1000), 1000);
+  assert.equal(pollGap({ status: 500, body: "", error: "" }, 1000), 1000);
+  assert.equal(pollGap({ status: 0, body: "", error: "too large" }, 2000), 2000);
+  assert.equal(pollGap({ status: 0, body: "", error: "timeout" }, 2000), 0);
+  assert.equal(pollGap({ status: 0, body: "", error: "network" }, 2000), 2000);
+  assert.equal(pollGap(undefined, 1000), 1000);
+  assert.equal(pollGap({ status: 0, error: "unsupported" }, 1000), null);
+  assert.equal(pollGap({ status: 0, error: "blocked" }, 1000), null);
+});
+
+/* 可控的一轮：每次调用记下开始时间，返回一个等着手动结束的 Promise。 */
+function manualRounds() {
+  const starts = [];
+  const pending = [];
+  let active = 0;
+  let maxActive = 0;
+  const round = () => {
+    starts.push(Date.now());
+    active++;
+    maxActive = Math.max(maxActive, active);
+    return new Promise((resolve) => pending.push((r) => { active--; resolve(r); }));
+  };
+  return { round, starts, pending, finish: (r) => pending.shift()(r), maxActive: () => maxActive };
+}
+const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+
+test("createPoller：串行，两轮不重叠；有应答隔间隔，超时立即，没网隔间隔；stop / start / kick", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const m = manualRounds();
+  const poll = createPoller(m.round, 1000);
+  poll.start();
+  poll.start();                                         /* 重复 start 不另开 */
+  t.mock.timers.tick(1);                                /* 0 延时的定时器在 1 ms 时跑（和浏览器一样有最小延时） */
+  assert.deepEqual(m.starts, [1]);
+  /* 这一轮还没回来：等多久都不开下一轮。 */
+  t.mock.timers.tick(30000);
+  await settle();
+  assert.equal(m.starts.length, 1);
+  m.finish({ status: 200, body: "{}", error: "" });     /* t = 30001 回来 */
+  await settle();
+  t.mock.timers.tick(999);
+  assert.equal(m.starts.length, 1, "有应答：1 秒之内不开");
+  t.mock.timers.tick(1);
+  assert.deepEqual(m.starts, [1, 31001]);
+  t.mock.timers.tick(10000);
+  m.finish({ status: 0, body: "", error: "timeout" });  /* 超时：立即 */
+  await settle();
+  t.mock.timers.tick(1);
+  assert.equal(m.starts[2], 41002, "超时回来（41001）后立即开下一轮：" + m.starts);
+  m.finish({ status: 0, body: "", error: "network" });  /* 没网：隔间隔 */
+  await settle();
+  t.mock.timers.tick(500);
+  assert.equal(m.starts.length, 3);
+  t.mock.timers.tick(500);
+  assert.equal(m.starts.length, 4);
+  /* stop：路上的这一轮回来后不再排。 */
+  poll.stop();
+  m.finish({ status: 200, body: "{}", error: "" });
+  await settle();
+  t.mock.timers.tick(5000);
+  assert.equal(m.starts.length, 4);
+  assert.equal(poll.running(), false);
+  /* stop 时一轮还在路上，马上又 start：不叠着开，等那一轮回来再排。 */
+  poll.start();
+  t.mock.timers.tick(1);
+  assert.equal(m.starts.length, 5);
+  poll.stop();
+  poll.start();
+  t.mock.timers.tick(5000);
+  assert.equal(m.starts.length, 5, "上一轮没回来不另开");
+  m.finish({ status: 200, body: "{}", error: "" });
+  await settle();
+  t.mock.timers.tick(1000);
+  assert.equal(m.starts.length, 6);
+  /* kick：正在跑 → 这一轮回来立即下一轮（不等 1 秒）。 */
+  poll.kick();
+  m.finish({ status: 200, body: "{}", error: "" });
+  await settle();
+  t.mock.timers.tick(1);
+  assert.equal(m.starts.length, 7);
+  /* kick：空闲在等间隔 → 马上开。 */
+  m.finish({ status: 200, body: "{}", error: "" });
+  await settle();
+  poll.kick();
+  t.mock.timers.tick(1);
+  assert.equal(m.starts.length, 8);
+  /* 老壳子：循环自己停；再 start 才查一轮。 */
+  m.finish({ status: 0, body: "", error: "unsupported" });
+  await settle();
+  t.mock.timers.tick(10000);
+  assert.equal(m.starts.length, 8);
+  assert.equal(poll.running(), false);
+  /* round 抛错按没网算，隔间隔再试。 */
+  let n = 0;
+  const counted = createPoller(async () => { n++; throw new Error("boom"); }, 1000);
+  counted.start();
+  t.mock.timers.tick(1);
+  await settle();
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.equal(n, 2);
+  counted.stop();
+  assert.equal(m.maxActive(), 1, "任何时候只有一轮在路上");
+});
+
+test("桥：页面 10 秒超时以后，原生那条晚到的结果丢掉（不改结果、不报错）", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { win, calls } = fakeWin(null);
+  let done = 0;
+  const job = iotPost(IOT_API_BASE, reqInfo("A1"), { win, timeoutMs: IOT_POLL_TIMEOUT_MS }).then((r) => { done++; return r; });
+  t.mock.timers.tick(IOT_POLL_TIMEOUT_MS - 1);
+  await settle();
+  assert.equal(done, 0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await job, { status: 0, body: "", error: "timeout" });
+  win.__evcIot.done(calls[0].id, 200, OFFLINE, "");    /* 原生 15 秒读超时之前回来了：没人等，丢掉 */
+  await settle();
+  assert.equal(done, 1);
+  assert.equal(Object.keys(win.__evcIot.waits).length, 0);
+});
+
+/* 页面里的假服务器：按命令回，reply(req) 返回 undefined 就是不回（让页面超时）。记下每条请求的时间。 */
+function iotServer(reply) {
+  const log = [];
+  return {
+    log,
+    evc: {
+      iotPost(id, url, body) {
+        const req = JSON.parse(body);
+        log.push({ at: Date.now(), cmd: req.cmd, data: req.data });
+        const out = reply(req);
+        if (out === undefined) return;
+        Promise.resolve().then(() => globalThis.__evcIot.done(id, out.status || 200, out.body || "", out.error || ""));
+      },
+    },
+  };
+}
+const LIST_OK = (sns) => ({ body: JSON.stringify({ success: true, data: sns.map((sn) => ({ sn, online: true })) }) });
+const INFO_OK = (sn) => ({ body: JSON.stringify({ success: true, data: { sn, online: true, guns: 1,
+  gunList: [{ connectorId: 1, status: "Available", errorCode: "NoError" }] } }) });
+
+test("t476u 扫描页列表：有应答隔 1 秒、超时 10 秒立即下一轮、两轮不重叠；离开扫描页 / 后台停，回来再开；添加后马上查", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1700000000000 });
+  let mode = "ok";
+  const srv = iotServer((req) => {
+    if (req.cmd !== "GetClientListInfo") return INFO_OK(req.data.sn);
+    if (mode === "silent") return undefined;
+    if (mode === "fail") return { body: JSON.stringify({ success: false, message: "参数错误" }) };
+    return LIST_OK(req.data.snList);
+  });
+  const app = await mountShell({ store: { [IOT_STORE_KEY]: JSON.stringify([{ sn: "A1B2C3", addedAt: 1 }]) }, evc: srv.evc });
+  const T0 = 1700000000000;
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const step = async (ms) => { await flush(); t.mock.timers.tick(ms); await flush(); };
+  const lists = () => srv.log.filter((r) => r.cmd === "GetClientListInfo").map((r) => r.at - T0);
+  await step(1);
+  assert.deepEqual(lists(), [1]);
+  assert.match(app.text(), /在线/);
+  for (let i = 0; i < 3; i++) await step(1000);
+  assert.deepEqual(lists(), [1, 1001, 2001, 3001], "有应答：每轮隔 1 秒");
+  /* success:false 也算有应答。 */
+  mode = "fail";
+  await step(1000);
+  await step(1000);
+  assert.deepEqual(lists().slice(-2), [4001, 5001]);
+  /* 服务器不回：10 秒内不开下一轮，10 秒一到立即下一轮。 */
+  mode = "silent";
+  await step(1000);                     /* 6001 发出，不回 */
+  await step(9999);
+  assert.equal(lists().length, 7, "上一轮没回来不叠着发");
+  await step(1);                        /* 16001：超时 */
+  await step(1);                        /* 立即（0 延时）下一轮 */
+  assert.equal(lists()[7], 16002 - 0, String(lists()));
+  assert.match(app.text(), /查不到/);
+  mode = "ok";
+  await step(10000);                    /* 上一轮也超时，立即再查，这次有应答 */
+  await step(1);
+  const n = lists().length;
+  await step(1000);
+  assert.equal(lists().length, n + 1);
+  /* 进联网桩详情页：列表停。 */
+  app.click((x) => x.props.class && String(x.props.class).includes("iot-row"));
+  await step(1);
+  const atLeave = lists().length;
+  for (let i = 0; i < 5; i++) await step(1000);
+  assert.equal(lists().length, atLeave, "离开扫描页不查列表");
+  app.click("返回");
+  await step(1);
+  assert.equal(lists().length, atLeave + 1, "回来立即查一轮");
+  /* 后台：visibilitychange hidden 停，visible 再开。 */
+  globalThis.document.visibilityState = "hidden";
+  app.fire("visibilitychange", {});
+  const atHide = lists().length;
+  for (let i = 0; i < 5; i++) await step(1000);
+  assert.ok(lists().length <= atHide + 1, "后台不再开新的一轮");
+  const hidden = lists().length;
+  await step(5000);
+  assert.equal(lists().length, hidden);
+  globalThis.document.visibilityState = "visible";
+  app.fire("visibilitychange", {});
+  await step(1);
+  assert.equal(lists().length, hidden + 1, "回到前台立即查");
+  /* 添加一台：回扫描页后马上查一轮，snList 里有新的。 */
+  app.click("添加联网充电桩");
+  await step(1);
+  const before = lists().length;
+  const box = app.inputs().find((x) => x.props.placeholder === "A1B2C3");
+  box.value = "D4E5F6";
+  (box.listeners.input || []).forEach((fn) => fn({ target: box }));
+  await flush();
+  app.click((x) => textOf(x) === "添加");
+  await step(1);
+  const after = srv.log.filter((r) => r.cmd === "GetClientListInfo");
+  assert.equal(after.length, before + 1);
+  assert.deepEqual([...after[after.length - 1].data.snList].sort(), ["A1B2C3", "D4E5F6"], "新桩在这一轮的 snList 里");
+  app.close();
+});
+
+test("t476u 详情页：有应答隔 2 秒、超时 10 秒立即、too large 回退算同一轮；进设置子页不停；卸载后不再查", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1700000000000 });
+  let mode = "ok";
+  const srv = iotServer((req) => {
+    if (req.cmd === "GetClientListInfo") return LIST_OK(req.data.snList);
+    if (mode === "silent") return undefined;
+    if (mode === "big" && req.cmd === "GetClientInfo") return { status: 0, error: "too large" };
+    if (req.cmd === "GetClientGunInfo") {
+      return { body: JSON.stringify({ success: true, data: { sn: req.data.sn, connectorId: 1, online: true, status: "Charging",
+        errorCode: "NoError", orderInfo: { transactionId: 7, chargingStep: true, meterValues: { voltage: 230 } } } }) };
+    }
+    return INFO_OK(req.data.sn);
+  });
+  const app = await mountShell({ store: { [IOT_STORE_KEY]: JSON.stringify([{ sn: "A1B2C3", addedAt: 1 }]) }, evc: srv.evc });
+  const T0 = 1700000000000;
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const step = async (ms) => { await flush(); t.mock.timers.tick(ms); await flush(); };
+  await step(1);
+  app.click((x) => x.props.class && String(x.props.class).includes("iot-row"));
+  await step(1);
+  const infos = () => srv.log.filter((r) => r.cmd === "GetClientInfo").map((r) => r.at - T0);
+  assert.equal(infos().length, 1);
+  const first = infos()[0];
+  await step(1999);
+  assert.equal(infos().length, 1, "2 秒之内不查");
+  await step(1);
+  assert.deepEqual(infos(), [first, first + 2000]);
+  /* 进设置子页：照常每 2 秒。 */
+  app.buttons((n) => n.props["aria-label"] === "设置")[0].props.onClick({});
+  await step(2000);
+  await step(2000);
+  assert.deepEqual(infos().slice(-2), [first + 4000, first + 6000]);
+  app.click("返回");
+  /* too large：同一轮里接着发 GetClientGunInfo，回来后才隔 2 秒。 */
+  mode = "big";
+  await step(2000);
+  const gunAt = srv.log.filter((r) => r.cmd === "GetClientGunInfo").map((r) => r.at - T0);
+  assert.deepEqual(gunAt, [first + 8000], "回退在同一轮");
+  await step(1999);
+  assert.equal(infos().length, 5);
+  await step(1);
+  assert.equal(infos().length, 6);
+  /* 不回：10 秒后立即下一轮。 */
+  mode = "silent";
+  await step(2000);                     /* 发出，不回 */
+  const silentAt = infos()[infos().length - 1];
+  await step(9999);
+  assert.equal(infos()[infos().length - 1], silentAt);
+  await step(1);
+  await step(1);
+  assert.equal(infos()[infos().length - 1] - silentAt, 10001, String(infos()));
+  assert.match(app.text(), /服务器没有应答/);
+  /* 回扫描页（卸载）：不再查详情。 */
+  mode = "ok";
+  app.click("返回");
+  await step(1);
+  const gone = infos().length;
+  for (let i = 0; i < 6; i++) await step(2000);
+  assert.ok(infos().length <= gone + 0, "卸载后不再查");
   app.close();
 });

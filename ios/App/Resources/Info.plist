@@ -40,6 +40,8 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>EVCITY AC uses the camera only when you tap Scan to add, to read the QR code on the charger screen and add an online charger. The image is processed on this phone and is not saved or uploaded.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>EVCITY AC uses Bluetooth to find and connect to your EVCITY charger, start or stop charging, and change charger settings.</string>
 	<key>EVCNativeFilePicker</key>

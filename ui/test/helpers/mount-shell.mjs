@@ -49,7 +49,7 @@ async function loadShell() {
     .replace(/from "\.\.\/PinPad\.vue"/g, "from " + url(padFile))
     .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, "m01", f)))));
-  /* App 更新的轻提示和弹窗（UpdateDialog.vue）：也是真的组件。假的 window.EVC 没有 updCheck，所以什么都不做。 */
+  /* App 更新检查（只有界面热更新）的轻提示和弹窗（UpdateDialog.vue）：也是真的组件。假的 window.EVC 没有 h5Check，所以什么都不做。 */
   const updFile = resolve(dir, "UpdateDialog.mjs");
   writeFileSync(updFile, compileOne(resolve(SRC, "UpdateDialog.vue"), dir, (code) => code
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));

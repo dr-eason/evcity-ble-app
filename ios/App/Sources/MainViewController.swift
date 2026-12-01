@@ -1,3 +1,4 @@
+import AVFoundation
 import EVCCore
 import UIKit
 import UniformTypeIdentifiers
@@ -29,11 +30,6 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
 
     /// 联网充电桩（AC-69）：EVC.iotPost 的请求，结果是一句 JavaScript，走 run() 回页面。
     private lazy var iot = IotFetch { [weak self] script in
-        self?.run(script)
-    }
-
-    /// App 更新检查（AC-34）：EVC.updCheck 的查询，结果是一句 JavaScript，走 run() 回页面。
-    private lazy var appUpdate = AppUpdateCheck { [weak self] script in
         self?.run(script)
     }
 
@@ -317,11 +313,8 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        // App 更新检查（AC-34）：EVC.updCheck()。不进 BridgeCall，直接交给 AppUpdateCheck。
-        if message.name == Self.handlerName, AppUpdateRules.isCheckCall(message.body) {
-            appUpdate.check()
-            return
-        }
+        // 以前（3.0.9 – 3.05）这里先认 EVC.updCheck()，交给 AppUpdateCheck 查文件站上的安装包，有新的就让页面
+        // 提示「请前往 App Store 更新」。这条功能已经去掉（t481u）：页面不再发，发了 BridgeCall.parse 也不认。
         guard message.name == Self.handlerName, let call = BridgeCall.parse(message.body) else {
             return
         }
@@ -359,6 +352,10 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
             cloud.get(id: id, url: url, kind: kind)
         case .iotPost(let id, let url, let json):
             iot.post(id: id, url: url, json: json)
+        case .scanQr(let id, let labels):
+            startQrScan(id: id, labels: labels)
+        case .scanQrCancel(let id):
+            cancelQrScan(id: id)
         // 界面热更新（H5Updater.swift）。开关关着时 h5 是 nil，这几种调用一律不理。
         case .h5Check:
             h5?.check()
@@ -380,6 +377,79 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
             h5RolledBack = false
             restart()
         }
+    }
+
+    // MARK: 扫码添加联网充电桩（t479u；页面 ui/src/qr-scan.js，界面 QrScanner.swift，规则 EVCCore 的 ScanRules）
+
+    /// 正在等结果的那一次扫码（页面给的 id）和开着的扫码界面。同一时间只扫一个，第二个回 busy。
+    private var scanId: String?
+    private weak var scanner: QrScanner?
+
+    /// 相机权限在用户点「扫码添加」时才要（系统弹框的说明是 Info.plist 的 NSCameraUsageDescription）。
+    /// 没有相机（模拟器）回 nocamera；拒绝过 / 被家长控制限制回 denied，页面提示去系统设置里打开。
+    private func startQrScan(id: String, labels: ScanLabels) {
+        if scanId != nil {
+            run(ScanRules.doneScript(id: id, text: "", error: ScanRules.busy))
+            return
+        }
+        guard AVCaptureDevice.default(for: .video) != nil else {
+            run(ScanRules.doneScript(id: id, text: "", error: ScanRules.noCamera))
+            return
+        }
+        scanId = id
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            presentScanner(id: id, labels: labels)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self = self, self.scanId == id else {
+                        return      // 页面已经取消了这次扫码
+                    }
+                    if granted {
+                        self.presentScanner(id: id, labels: labels)
+                    } else {
+                        self.finishScan(id: id, text: "", error: ScanRules.denied)
+                    }
+                }
+            }
+        default:
+            finishScan(id: id, text: "", error: ScanRules.denied)
+        }
+    }
+
+    private func presentScanner(id: String, labels: ScanLabels) {
+        guard presentedViewController == nil else {
+            // 别的窗口（导出、选文件）还开着：不叠着弹。
+            finishScan(id: id, text: "", error: ScanRules.busy)
+            return
+        }
+        let made = QrScanner(labels: labels)
+        made.onFinish = { [weak self] text, error in
+            self?.finishScan(id: id, text: text, error: error)
+        }
+        scanner = made
+        present(made, animated: true, completion: nil)
+    }
+
+    private func cancelQrScan(id: String) {
+        guard scanId == id else {
+            return
+        }
+        if let open = scanner {
+            open.cancelFromPage()       // 收起后经 onFinish 回 cancel
+        } else {
+            finishScan(id: id, text: "", error: ScanRules.cancel)
+        }
+    }
+
+    private func finishScan(id: String, text: String, error: String) {
+        guard scanId == id else {
+            return
+        }
+        scanId = nil
+        scanner = nil
+        run(ScanRules.doneScript(id: id, text: text, error: error))
     }
 
     /// Android 的 restart() 是杀进程再拉起来。iOS 不能自己重启，等价的做法：
