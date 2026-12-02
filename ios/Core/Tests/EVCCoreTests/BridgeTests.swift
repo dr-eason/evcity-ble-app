@@ -363,11 +363,11 @@ final class BridgeEventTests: XCTestCase {
 
     func testShimInitAppVersion() {
         let script = ShimInit(locale: "en", gate: [:], mock: false, nativeFilePicker: false,
-                              appVersion: "3.06", appBuild: "30600").script
+                              appVersion: "3.07", appBuild: "30700").script
         let body = String(script.dropFirst("window.__evcInit = ".count).dropLast(2))
         let object = decode(body)
-        XCTAssertEqual(object["appVersion"] as? String, "3.06")
-        XCTAssertEqual(object["appBuild"] as? String, "30600")
+        XCTAssertEqual(object["appVersion"] as? String, "3.07")
+        XCTAssertEqual(object["appBuild"] as? String, "30700")
     }
 
     // 界面热更新：没有热更新的值时 ShimInit 的脚本和以前一样（一句 window.__evcInit = {...};）。

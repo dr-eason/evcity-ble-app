@@ -18,6 +18,9 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
     private let cornerLayer = CAShapeLayer()
     private let titleLabel = UILabel()
     private let hintLabel = UILabel()
+    /// t489u：一直认不出时多写的一句（金色，在提示下面）。先藏着，ScanRules.slowTipSeconds 秒后显示。
+    private let tipLabel = UILabel()
+    private var tipTimer: Timer?
     private let cancelButton = UIButton(type: .system)
     private var finished = false
     private var failedToOpen = false
@@ -60,10 +63,25 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         }
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
-        if output.availableMetadataObjectTypes.contains(.qr) {
-            output.metadataObjectTypes = [.qr]
+        guard output.availableMetadataObjectTypes.contains(.qr) else {
+            // t489u：这台设备的识别器不认二维码。原来照样开相机、什么也不认、一直没反应；现在按打不开相机收起。
+            session.commitConfiguration()
+            failedToOpen = true
+            return
         }
+        output.metadataObjectTypes = [.qr]
         session.commitConfiguration()
+        // t489u：桩屏上的码只有 3–4 厘米见方，放大 2 倍，离 15–35 厘米就够大、也对得上焦；近处优先对焦。
+        if (try? device.lockForConfiguration()) != nil {
+            device.videoZoomFactor = max(1.0, min(2.0, device.activeFormat.videoMaxZoomFactor))
+            if device.isAutoFocusRangeRestrictionSupported {
+                device.autoFocusRangeRestriction = .near
+            }
+            if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+            device.unlockForConfiguration()
+        }
 
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
@@ -89,6 +107,12 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         hintLabel.font = UIFont.systemFont(ofSize: 15)
         hintLabel.textAlignment = .center
         hintLabel.numberOfLines = 0
+        tipLabel.text = labels.tip
+        tipLabel.textColor = Self.gold
+        tipLabel.font = UIFont.systemFont(ofSize: 14)
+        tipLabel.textAlignment = .center
+        tipLabel.numberOfLines = 0
+        tipLabel.isHidden = true
         cancelButton.setTitle(labels.cancel, for: .normal)
         cancelButton.setTitleColor(.white, for: .normal)
         cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 16)
@@ -98,7 +122,7 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         cancelButton.layer.cornerRadius = 14
         cancelButton.contentEdgeInsets = UIEdgeInsets(top: 12, left: 24, bottom: 12, right: 24)
         cancelButton.addTarget(self, action: #selector(onCancel), for: .touchUpInside)
-        for item in [titleLabel, hintLabel, cancelButton] as [UIView] {
+        for item in [titleLabel, hintLabel, tipLabel, cancelButton] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
@@ -112,6 +136,9 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
             cancelButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
             hintLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
             hintLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+            tipLabel.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 10),
+            tipLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+            tipLabel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
         ])
     }
 
@@ -186,11 +213,21 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         super.viewDidAppear(animated)
         if failedToOpen {
             finish(text: "", error: ScanRules.noCamera)
+            return
+        }
+        tipTimer?.invalidate()
+        tipTimer = Timer.scheduledTimer(withTimeInterval: ScanRules.slowTipSeconds, repeats: false) { [weak self] _ in
+            guard let self = self, !self.finished else {
+                return
+            }
+            self.tipLabel.isHidden = false
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        tipTimer?.invalidate()
+        tipTimer = nil
         stopSession()
     }
 
@@ -218,6 +255,7 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
                   let text = code.stringValue, !text.isEmpty else {
                 continue
             }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)     // t489u：认到了振一下
             finish(text: text, error: "")
             return
         }
@@ -228,6 +266,8 @@ final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
             return
         }
         finished = true
+        tipTimer?.invalidate()
+        tipTimer = nil
         stopSession()
         let done = onFinish
         onFinish = nil

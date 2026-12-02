@@ -33,6 +33,13 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(got, ScanLabels(title: "扫码添加", hint: "把二维码放进框里", cancel: "取消"))
         XCTAssertEqual(ScanLabels.parse("not json"), ScanLabels(title: "Scan", hint: "", cancel: "Cancel"))
         XCTAssertEqual(ScanLabels.parse("{\"title\":5}").title, "Scan")
+        // t489u：一直认不出时的那一句。页面传了用页面的，没传（老界面）用默认的英文，不会是空的。
+        XCTAssertEqual(got.tip, ScanRules.tipFallback)
+        XCTAssertEqual(ScanLabels.parse("{\"tip\":\" 离远一点 \"}").tip, "离远一点")
+        XCTAssertEqual(ScanLabels.parse("{\"tip\":\"\"}").tip, ScanRules.tipFallback)
+        XCTAssertFalse(ScanRules.tipFallback.isEmpty)
+        XCTAssertLessThanOrEqual(ScanRules.tipFallback.count, ScanRules.labelMax)
+        XCTAssertGreaterThan(ScanRules.slowTipSeconds, 0)
         XCTAssertEqual(ScanLabels.parse("{\"title\":\"" + String(repeating: "z", count: 500) + "\"}").title.count, ScanRules.labelMax)
         XCTAssertEqual(ScanLabels.parse(String(repeating: " ", count: 5000)).cancel, "Cancel")
     }

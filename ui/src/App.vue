@@ -1431,7 +1431,8 @@ async function scanIotQr() {
   iotScanRaw.value = "";
   iotScanBusy.value = true;
   const run = startQrScan({
-    labels: { title: t("扫码添加"), hint: t("把充电桩屏幕上的二维码放进框里"), cancel: t("取消") },
+    labels: { title: t("扫码添加"), hint: t("把充电桩屏幕上的二维码放进框里"), cancel: t("取消"),
+      tip: t("扫不出来？手机离屏幕 15～30 厘米，等画面清楚；也可以点取消，手动输入 SN") },   /* t489u：一直认不出时原生在屏上多写这一句 */
   });
   iotScanId = run.id;
   const got = await run.promise;

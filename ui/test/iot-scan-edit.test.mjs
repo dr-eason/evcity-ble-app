@@ -248,7 +248,8 @@ test("页面：添加页有「扫码添加」；老壳子写要升级 App，不�
   app.click("扫码添加");
   await step(1);
   assert.equal(scans.length, 1);
-  assert.deepEqual(scans[0].labels, { title: "扫码添加", hint: "把充电桩屏幕上的二维码放进框里", cancel: "取消" });
+  assert.deepEqual(scans[0].labels, { title: "扫码添加", hint: "把充电桩屏幕上的二维码放进框里", cancel: "取消",
+    tip: "扫不出来？手机离屏幕 15～30 厘米，等画面清楚；也可以点取消，手动输入 SN" });
   assert.match(app.text(), /正在打开相机…/, "等结果时按钮不能再点");
   assert.equal(app.buttons((x) => String(x.props.class || "").includes("iot-scan"))[0].props.disabled, true);
   globalThis.__evcScan.done(scans[0].id, "EVC_D4E5F6", "");
@@ -489,6 +490,68 @@ test("页面：菜单 →「删除」先确认；取消不删；确认后从存�
   app.close();
 });
 
+/* t489u：真机上「相机出来了、对着码完全没反应」。原生每一种回法页面都要有动静，不能安静地什么都不写。 */
+test("页面：原生不管回什么，添加页都有反应（加上了，或者写一句）；failed、没见过的错误码、空文本、带空白 / 换行的 SN、超长文本", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1700000000000 });
+  const step = stepper(t);
+  const srv = iotServer();
+  const scans = [];
+  const evc = Object.assign({}, srv.evc, { scanQr(id) { scans.push(id); }, scanQrCancel() {} });
+  const app = await mountShell({ store: { [IOT_STORE_KEY]: JSON.stringify([]) }, evc });
+  await step(1);
+  const note = () => app.text().match(/扫码失败，请重试或手动输入 SN|二维码里没有找到 6 位设备 SN|正在扫码|已取消扫码|打不开相机|没有相机权限/);
+  const scanOnce = async (text, error) => {
+    if (!/添加后通过服务器查看和控制/.test(app.text())) {
+      app.click("添加联网充电桩");
+      await step(1);
+    }
+    app.click("扫码添加");
+    await step(1);
+    assert.ok(!note(), "新的一次扫码开始时旧的那一句要清掉");
+    globalThis.__evcScan.done(scans[scans.length - 1], text, error);
+    await step(1);
+    assert.ok(!/正在打开相机…/.test(app.text()), "按钮恢复");
+  };
+  /* 相机开了 4 秒没有一帧到解码（Android 新加的）回 failed；没见过的错误码、扫到了但文本是空的，也按 failed 写。 */
+  for (const [text, error] of [["", "failed"], ["", "weird-new-code"], ["", ""], [null, null], ["", "busy"]]) {
+    await scanOnce(text, error);
+    assert.ok(note(), "回 " + JSON.stringify([text, error]) + " 时要写一句");
+    assert.deepEqual(stored(app), []);
+  }
+  /* 解出来了但取不到 SN：写原因和原文（超长的原文只显示开头）。 */
+  for (const text of ["https://example.com/", "x".repeat(600), "A1B2C3 D4E5F6", "\u0000\u0001"]) {
+    await scanOnce(text, "");
+    assert.match(app.text(), /二维码里没有找到 6 位设备 SN|扫码失败/, "取不到 SN：" + text.slice(0, 20));
+    assert.deepEqual(stored(app), []);
+  }
+  /* 桩屏默认的内容就是 6 位 SN；前后带空白、换行的也认，直接加上、回扫描页。 */
+  await scanOnce(" A1B2C3\r\n", "");
+  assert.deepEqual(stored(app).map((x) => x.sn), ["A1B2C3"]);
+  assert.ok(rows(app).some((x) => textOf(x).includes("A1B2C3")), "回到扫描页，列表里有新桩");
+  /* 重复回同一个 id、回一个没在等的 id：不抛、不重复加。 */
+  globalThis.__evcScan.done(scans[scans.length - 1], "D4E5F6", "");
+  globalThis.__evcScan.done("no-such-id", "D4E5F6", "");
+  await step(1);
+  assert.deepEqual(stored(app).map((x) => x.sn), ["A1B2C3"]);
+  app.close();
+});
+
+test("久扫不出时原生写在屏上的那一句：12 种语言都有，都不超过原生的 120 个字符上限", () => {
+  const key = "扫不出来？手机离屏幕 15～30 厘米，等画面清楚；也可以点取消，手动输入 SN";
+  assert.ok(ui("src/App.vue").includes('tip: t("' + key + '")'), "页面把这一句传给原生");
+  assert.ok(IOT_KEYS.includes(key));
+  assert.ok(key.length <= 120);
+  const packs = iotPacks;
+  const langs = Object.keys(packs);
+  assert.equal(langs.length, 12);
+  for (const lang of langs) {
+    const text = packs[lang][key];
+    assert.ok(typeof text === "string" && text.length > 0 && text !== key, lang + " 有翻译");
+    assert.ok(text.length <= 120, lang + " 不超过 120 个字符（原生会截断）：" + text.length);
+    assert.match(text, /SN/, lang + " 提到可以手动输入 SN");
+  }
+});
+
 /* ---- 四 ---- */
 test("原生：Android / iOS / shim 都有 scanQr / scanQrCancel，回调 __evcScan.done；相机权限在点扫码时才要；相机不是必需硬件", (t) => {
   const shim = app("ios/App/Resources/Bridge/evc-shim.js");
@@ -506,6 +569,11 @@ test("原生：Android / iOS / shim 都有 scanQr / scanQrCancel，回调 __evcS
   assert.match(vc, /AVCaptureDevice\.requestAccess\(for: \.video\)/);
   assert.match(scanner, /AVCaptureMetadataOutput/);
   assert.match(scanner, /\.qr/);
+  /* t489u：识别器不认二维码时不再照样开相机干等；久扫不出写一句（页面传的 labels.tip，没传有默认的）。 */
+  assert.match(scanner, /guard output\.availableMetadataObjectTypes\.contains\(\.qr\) else \{[^}]*failedToOpen = true/);
+  assert.match(scanner, /tipLabel\.text = labels\.tip/);
+  assert.match(scanner, /ScanRules\.slowTipSeconds/);
+  assert.match(app("ios/Core/Sources/EVCCore/Scan.swift"), /tip: pick\("tip", ScanRules\.tipFallback\)/);
   const java = app("android/src/com/evcity/acv2/MainActivity.java");
   if (java === null) {
     t.diagnostic("公开镜像仓没有 android/，跳过 Android 部分");
@@ -529,8 +597,24 @@ test("原生：Android / iOS / shim 都有 scanQr / scanQrCancel，回调 __evcS
   assert.ok(!/android\.hardware\.camera[^"]*" android:required="true"/.test(manifest), "没有相机也能装");
   assert.match(manifest, /android:name="\.QrScanActivity"\s+android:exported="false"/);
   assert.match(activity, /new QrScan\.Decoder\(\)/);
-  assert.match(rules, /new MultiFormatReader\(\)/);
-  assert.match(rules, /DecodeHintType\.ALSO_INVERTED/);
+  assert.match(rules, /new QRCodeReader\(\)/);
+  /* t489u（真机上相机出来了、对着码完全没反应）：桩屏的码没有白边、底是深色，ZXing 原样解不出，要补白边；
+   * 反色的也试；只解屏幕上看得见的中间那一块；相机放大；没有帧到解码线程不能一直等；久扫不出要写一句。 */
+  assert.match(rules, /static BitMatrix addQuietZone\(/);
+  assert.match(rules, /addQuietZone\(matrix, dist, QUIET_STEPS\[i\]\)/);
+  assert.match(rules, /inverted\.flip\(\)/);
+  assert.match(activity, /QrScan\.visibleSquare\(width, height, viewW, viewH\)/);
+  assert.match(activity, /QrScan\.cropLuma\(/);
+  assert.match(activity, /CaptureRequest\.CONTROL_ZOOM_RATIO, zoom/);
+  assert.match(activity, /framesSeen == 0\) \{\s*finishWith\(RESULT_CANCELED, null, QrScan\.FAILED\)/);
+  assert.match(activity, /main\.postDelayed\(noFrameCheck, NO_FRAME_MS\)/);
+  assert.match(activity, /main\.postDelayed\(slowTip, SLOW_TIP_MS\)/);
+  assert.match(activity, /frame\.setTip\(tip\)/);
+  /* 解码那一路不超过 1080p（Camera2 保证能和预览同时开）；配不上时退回小尺寸再开一次，不是直接报打不开相机。 */
+  assert.match(activity, /DECODE_MAX_W = 1920;\s*private static final int DECODE_MAX_H = 1080;/);
+  assert.match(activity, /onConfigureFailed\(CameraCaptureSession s\) \{\s*if \(!lowRes && !done && resumed\) \{[^}]*lowRes = true;\s*closeCamera\(\);\s*openCamera\(\);/);
+  assert.match(java, /labels\.optString\("tip", ""\)/);
+  assert.match(rules, /static final String TIP_FALLBACK = "[^"]+"/);
   /* ZXing core 是 jar，build.sh 和 build.ps1 都核对 SHA-256、编进 dex。 */
   for (const script of [build, buildPs]) {
     assert.match(script, /zxing-core-3\.5\.3\.jar/);

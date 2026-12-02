@@ -17,6 +17,11 @@ public enum ScanRules {
     public static let idMax = 128
     public static let labelMax = 120
     public static let labelsJsonMax = 2048
+    /// t489u：一直认不出时扫码界面上多写的一句（页面翻译好的 labels.tip；老界面不传，用这句英文的）。和 Android 一样。
+    public static let tipFallback = "Not scanning? Hold the phone 15-30 cm from the screen and keep the code sharp,"
+        + " or cancel and enter the SN by hand"
+    /// 相机开着这么多秒还没认出来：把那一句写到屏上（照常接着扫）。
+    public static let slowTipSeconds = 8.0
 
     public static func cleanId(_ id: String) -> String {
         return id.count > idMax ? String(id.prefix(idMax)) : id
@@ -67,19 +72,21 @@ public enum ScanRules {
     }
 }
 
-/// 扫码界面上的三段字（页面翻译好的）。
+/// 扫码界面上的字（页面翻译好的）：标题、提示、取消，t489u 加一直认不出时的那一句 tip。
 public struct ScanLabels: Equatable {
     public var title: String
     public var hint: String
     public var cancel: String
+    public var tip: String
 
-    public init(title: String, hint: String, cancel: String) {
+    public init(title: String, hint: String, cancel: String, tip: String = ScanRules.tipFallback) {
         self.title = title
         self.hint = hint
         self.cancel = cancel
+        self.tip = tip
     }
 
-    /// labelsJson = {"title","hint","cancel"}。坏的、太长的用默认的字。
+    /// labelsJson = {"title","hint","cancel","tip"}。坏的、太长的、没传的用默认的字。
     public static func parse(_ json: String) -> ScanLabels {
         var raw: [String: Any] = [:]
         if json.utf8.count <= ScanRules.labelsJsonMax, let data = json.data(using: .utf8),
@@ -89,6 +96,7 @@ public struct ScanLabels: Equatable {
         func pick(_ key: String, _ fallback: String) -> String {
             return ScanRules.cleanLabel(raw[key] as? String ?? "", fallback: fallback)
         }
-        return ScanLabels(title: pick("title", "Scan"), hint: pick("hint", ""), cancel: pick("cancel", "Cancel"))
+        return ScanLabels(title: pick("title", "Scan"), hint: pick("hint", ""), cancel: pick("cancel", "Cancel"),
+                          tip: pick("tip", ScanRules.tipFallback))
     }
 }
