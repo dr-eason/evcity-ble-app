@@ -53,11 +53,15 @@
         <div class="pair iot-kind">
           <button :class="{ go: fwKind === 'ac06' }" :disabled="fwBusy" @click="pickKind('ac06')">{{ t('汽车桩 AC06') }}</button>
           <button :class="{ go: fwKind === 'm01' }" :disabled="fwBusy" @click="pickKind('m01')">{{ t('摩托车桩 M01') }}</button>
+          <button :class="{ go: fwKind === 'm02' }" :disabled="fwBusy" @click="pickKind('m02')">{{ t('摩托车桩 M02') }}</button>
         </div>
         <input ref="fileInput" class="file" type="file" accept="*/*" @change="onLocalFile">
+        <label v-if="fwKind === 'm01' || fwKind === 'm02'" class="note"><input v-model="digitalConfirmed" type="checkbox" :disabled="fwBusy" @change="fwPick = null">{{ t('我确认这台桩接的是数字触摸板') }}</label>
+        <template v-if="fwKind === 'ac06' || digitalConfirmed">
         <CloudFw v-if="fwKind" :key="fwKind" :kind="fwKind" url-only :disabled="fwBusy" :t="t" @picked="onCloudPicked">
           <button class="ghost" :disabled="fwBusy" @click="pickLocal">{{ t('选择手机上的固件') }}</button>
         </CloudFw>
+        </template>
         <div v-if="fwPick" class="card iot-fw-pick">
           <strong class="cloud-name" dir="ltr">{{ fwPick.name }}</strong>
           <!-- 地址在每个 “/” 后面可以断行，不从文件名中间硬断（t439u）。 -->
@@ -196,6 +200,7 @@ function store() {
 }
 const fwKind = ref(kindFor(props.sn, loadKinds(store())));
 const fwPick = ref(null);
+const digitalConfirmed = ref(false);
 const fwBusy = ref(false);
 const fwNote = ref("");
 const fwVars = ref(null);
@@ -207,6 +212,7 @@ function setFwNote(text, warn, vars) {
 }
 function pickKind(kind) {
   if (fwBusy.value || kind === fwKind.value) return;
+  digitalConfirmed.value = false;
   fwKind.value = kind;
   fwPick.value = null;
   setFwNote("");
@@ -280,6 +286,7 @@ async function onLocalFile(event) {
 async function sendUpdate() {
   const pick = fwPick.value;
   if (!pick || fwBusy.value || !online.value) return;
+  if (fwKind.value !== "ac06" && !digitalConfirmed.value) return;
   const body = reqUpdateFirmware(props.sn, pick.url, fwKind.value, Date.now());
   if (!body) {
     setFwNote("这个地址不是升级服务器上的固件，不能下发", true);

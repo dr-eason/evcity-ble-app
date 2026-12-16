@@ -272,11 +272,11 @@ const extra = computed(() => policyOf(props.lang));
 </template>
 
 <style scoped>
-.policy { background: #f4f6f8; color: #1c2430; border-radius: 16px; padding: 18px 16px 28px; }
-.policy h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.25; }
-.policy h2 { margin: 28px 0 8px; font-size: 18px; }
-.policy h3 { margin: 18px 0 6px; font-size: 16px; }
+.policy { background: var(--policy-bg, #f4f6f8); color: var(--policy-text, #1c2430); border: 1px solid var(--border, rgba(0, 0, 0, 0.08)); border-radius: 18px; padding: 20px 18px 28px; box-shadow: var(--shadow-card); }
+.policy h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; color: var(--policy-text, #1c2430); }
+.policy h2 { margin: 26px 0 8px; font-size: 17px; color: var(--accent-text, #f5c400); }
+.policy h3 { margin: 18px 0 6px; font-size: 15px; color: var(--policy-text, #1c2430); }
 .policy p, .policy li { font-size: 15px; line-height: 1.65; }
-.lead { margin-top: 0; color: #5c6775; }
-.meta { color: #5c6775; font-size: 13px; }
+.lead { margin-top: 0; color: var(--policy-sub, #5c6775); }
+.meta { color: var(--policy-sub, #5c6775); font-size: 13px; }
 </style>

@@ -31,10 +31,12 @@ function memStore() {
 }
 
 /* ---- 一 ---- */
-test("extractSn：6 位原样（不改大小写）；EVC_ / EVCM_ 前缀不分大小写剥掉；网址看 sn 参数和路径最后一段；文字里单独的 6 位", () => {
+test("extractSn：6 位原样（不改大小写）；EVC_ / EVCM_ / EVCM02_ 前缀不分大小写剥掉；网址看 sn 参数和路径最后一段；文字里单独的 6 位", () => {
   const cases = [
     ["A1B2C3", "A1B2C3"], ["  b60007 \n", "b60007"], ["019282", "019282"],
-    ["EVC_A1B2C3", "A1B2C3"], ["evc_a1b2c3", "a1b2c3"], ["EVCM_00AB12", "00AB12"], ["Evcm_Z9Y8X7", "Z9Y8X7"],
+    ["EVC_A1B2C3", "A1B2C3"], ["evc_a1b2c3", "a1b2c3"], ["EVCM_00AB12", "00AB12"],
+    ["EVCM02_00AB12", "00AB12"], ["SN:evcm02_a1bcD3", "a1bcD3"],
+    ["https://example.com/?sn=EVCM02_A1B2C3", "A1B2C3"], ["设备 EVCM02_A1B2C3", "A1B2C3"], ["Evcm_Z9Y8X7", "Z9Y8X7"],
     ["ws://ocpp.evcity.cc:8899/ocpp16/A1B2C3", "A1B2C3"], ["http://x.example/dev/EVC_C3D4E5/", "C3D4E5"],
     ["https://x.example/p?SN=B60007", "B60007"], ["https://x.example/p/ZZZZZZZZ?sn=evc_a1b2c3", "a1b2c3"],
     ["https://x.example/a/A1%42B2C3", ""], ["https://x.example/a/A1B2C3?x=1#y", "A1B2C3"],
@@ -62,7 +64,7 @@ test("scanAdd：取到了走 addPile（同一套规则、重复、上限）；�
   for (let i = 0; i < IOT_MAX_PILES; i++) many = addPile(many, "SN" + String(i).padStart(4, "0"), i).list;
   assert.equal(scanAdd(many, "ZZ9Z01", 1).error, "最多添加 50 台");
   /* 手动输入的规则不变：整段广播名照旧不收。 */
-  assert.equal(addPile([], "EVC_A1B2C3", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
+  assert.equal(addPile([], "EVC_A1B2C3", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_");
 });
 
 test("updatePile：改名称、改 SN、两样一起；重复（不算自己）、SN 不合格、名称不合格都不改；位置和 addedAt 不变", () => {
@@ -83,12 +85,12 @@ test("updatePile：改名称、改 SN、两样一起；重复（不算自己）�
   assert.equal(updatePile(base, "A1B2C3", { sn: "A1B2C3", name: "" }).error, "");
   for (const bad of ["EVC_A1B2C3", "A1B2C", "A1 2C3", ""]) {
     const r = updatePile(base, "A1B2C3", { sn: bad, name: "" });
-    assert.equal(r.error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_", bad);
+    assert.equal(r.error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_", bad);
     assert.deepEqual(r.list, base);
   }
   /* 老规则存下的长 SN：不改 SN 只改名称可以；要改就得是 6 位。 */
   assert.equal(updatePile(base, "TEST0003", { sn: "TEST0003", name: "旧桩" }).error, "");
-  assert.equal(updatePile(base, "TEST0003", { sn: "TEST0004", name: "" }).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
+  assert.equal(updatePile(base, "TEST0003", { sn: "TEST0004", name: "" }).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_");
   /* 名称：控制字符、超长。 */
   assert.equal(updatePile(base, "A1B2C3", { name: "a\nb" }).error, "名称不能有换行或控制字符");
   assert.equal(updatePile(base, "A1B2C3", { name: "字".repeat(IOT_NAME_MAX + 1) }).error, "名称最长 24 个字");

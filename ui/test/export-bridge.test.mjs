@@ -9,9 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read } from "./helpers/repo-paths.mjs";
 
 test("界面：有 exportFile 就交给原生；结果按 {t:\"export\"} 收；导入用 <input type=file>", () => {
   const vue = read("APP/ui/src/App.vue");

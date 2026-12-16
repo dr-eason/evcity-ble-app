@@ -96,17 +96,17 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-.upd-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.78); }
-.upd-box { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto; padding: 22px 16px 16px; background: #161616; border: 1px solid #f5c400; border-radius: 18px; color: #fff; }
-.upd-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; color: #f5c400; }
-.upd-text { margin: 0; font-size: 15px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
-.upd-hint { margin: 0; font-size: 13px; line-height: 1.5; text-align: center; color: #f0a020; overflow-wrap: anywhere; }
-.upd-bar { height: 8px; background: #2a2a2a; border-radius: 4px; overflow: hidden; direction: ltr; }
-.upd-bar i { display: block; height: 100%; background: #f5c400; border-radius: 4px; transition: width 0.15s linear; }
-.upd-num { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 13px; color: #bdbdbd; font-variant-numeric: tabular-nums; }
+.upd-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--mask, rgba(0, 0, 0, 0.78)); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.upd-box { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto; padding: 22px 18px 18px; background: var(--surface-sheet, #161616); border: 1px solid var(--accent-border, #f5c400); border-radius: 20px; box-shadow: var(--shadow-sheet); color: var(--text, #fff); }
+.upd-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; color: var(--accent-text, #f5c400); }
+.upd-text { margin: 0; font-size: 15px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; color: var(--text, #fff); }
+.upd-hint { margin: 0; font-size: 13px; line-height: 1.5; text-align: center; color: var(--warn, #f0a020); overflow-wrap: anywhere; }
+.upd-bar { height: 8px; background: var(--surface-2, #2a2a2a); border-radius: 999px; overflow: hidden; direction: ltr; }
+.upd-bar i { display: block; height: 100%; background: var(--accent-grad, #f5c400); border-radius: 999px; transition: width 0.15s linear; }
+.upd-num { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 13px; color: var(--text-2, #bdbdbd); font-variant-numeric: tabular-nums; }
 .upd-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
 .upd-btns.one { grid-template-columns: 1fr; }
-.upd-btn { border-radius: 14px; padding: 14px 8px; border: 1px solid #f5c400; background: #000; color: #fff; font-size: 15px; overflow-wrap: anywhere; touch-action: manipulation; }
-.upd-btn.go { background: #f5c400; color: #000; font-weight: 750; }
-.upd-toast { position: fixed; left: 50%; bottom: 96px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 41; transform: translateX(-50%); max-width: 80%; padding: 9px 16px; background: rgba(38, 38, 38, 0.96); border: 1px solid #3a3a3a; border-radius: 18px; color: #fff; font-size: 13px; line-height: 1.4; text-align: center; pointer-events: none; }
+.upd-btn { border-radius: 14px; padding: 14px 8px; border: 1px solid var(--accent-border, #f5c400); background: var(--surface, #000); color: var(--text, #fff); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; touch-action: manipulation; }
+.upd-btn.go { background: var(--accent-grad, #f5c400); border-color: var(--accent, #f5c400); color: var(--on-accent, #000); font-weight: 750; box-shadow: var(--accent-shadow); }
+.upd-toast { position: fixed; left: 50%; bottom: 96px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 41; transform: translateX(-50%); max-width: 82%; padding: 10px 18px; background: var(--surface-sheet, rgba(38, 38, 38, 0.96)); border: 1px solid var(--border-strong, #3a3a3a); border-radius: 999px; box-shadow: var(--shadow-sheet); color: var(--text, #fff); font-size: 13px; font-weight: 550; line-height: 1.4; text-align: center; pointer-events: none; }
 </style>

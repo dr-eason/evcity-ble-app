@@ -32,7 +32,7 @@ test("语言：两边是同一组 13 种；新字符串表每一行 13 项，占
       assert.deepEqual((text.match(/\{[a-z]+\}/g) || []).sort(), holders, lang + ": " + key);
       if (lang !== "ja") assert.ok(!CJK.test(text), lang + " 里还有中文: " + text);
       /* 型号原样带过去。 */
-      for (const model of ["AC06", "M01"]) if (key.includes(model)) assert.ok(text.includes(model), lang + " 少了 " + model + ": " + key);
+      for (const model of ["AC06", "M01", "M02"]) if (key.includes(model)) assert.ok(text.includes(model), lang + " 少了 " + model + ": " + key);
       assert.equal(mergePacks[lang][key], text);
       assert.equal(translate(lang, key), text.replace(/\{n\}/g, "{n}"));
     });
@@ -80,4 +80,42 @@ test("M01 模块：界面上用到的每一句，12 种语言都翻得出来（M
   }
   /* { text, vars } 这种写法（fw-compat.js 的 lackNote）也认。 */
   assert.equal(m01Translate("zh", { text: "第 {n} 路", vars: { n: 3 } }), "第 3 路");
+});
+
+test("M02 屏幕二维码设置：13 种语言均保留模板标记，端口总数按 n 渲染", () => {
+  const keys = [
+    "屏幕二维码",
+    "按端口设置扫码内容",
+    "一键填充",
+    "填充模板",
+    "用 {SN} 代表桩编号，{PORT} 代表两位端口号，{N} 代表不补零的端口号。",
+    "留空使用默认二维码，最多 47 个可打印的英文字符。",
+    "不同端口不能使用相同的二维码",
+    "默认格式中的桩编号和端口号必须匹配",
+    "请检查二维码内容和长度",
+    "恢复默认",
+    "正在读取二维码",
+    "二维码读取失败，请重试",
+    "二维码保存失败，请重新读取",
+    "二维码已保存",
+    "填写后请点保存，充电桩上的二维码才会更新。",
+    "当前为 {n} 路",
+    "已填充 {n} 路，请核对后保存",
+    "重新读取",
+    "请先升级充电桩固件",
+    "模板不含端口号时，末尾数字会依次递增，没有数字则自动加上两位端口号。",
+  ];
+  const tokens = (text) => (text.match(/\{(?:SN|PORT|N)\}/g) || []).sort();
+  for (const { id } of m01Languages) {
+    for (const key of keys) {
+      assert.ok(m01HasText(id, key), id + " " + key);
+      const text = m01Translate(id, key, { n: 5 });
+      if (id !== "zh") assert.notEqual(text, key, id + " " + key);
+      if (id !== "zh" && id !== "ja") assert.ok(!CJK.test(text), id + " " + text);
+      assert.deepEqual(tokens(text), tokens(key), id + " " + text);
+      assert.ok(!text.includes("{n}"), id + " " + text);
+      if (key.includes("{n}")) assert.ok(text.includes("5"), id + " " + text);
+      if (key.includes("47")) assert.ok(text.includes("47"), id + " " + text);
+    }
+  }
 });

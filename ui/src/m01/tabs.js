@@ -42,11 +42,11 @@ export function subpageBack(page, tab) {
 /* 设置页的分组。模板里按钮是一个一个写的（测试从模板里认入口），这张表给测试核对：
  * M01 原来配置菜单里的入口一个不少，每个只出现一次。 */
 export const SETTINGS_GROUPS = [
-  { title: "充电设置", items: ["openPlim", "openPay", "openPar", "openNetStop"] },
+  { title: "充电设置", items: ["openPlim", "openPay", "openPar", "openPortQr", "openNetStop"] },
   { title: "网络与平台", items: ["openWifi", "openLte", "openOcpp", "openOcfw"] },
   { title: "保护与时间", items: ["openCfg", "openTz"] },
   { title: "维护", items: ["openProfiles", "openOta", "openModver", "openTelemetry", "openReboot"] },
-  { title: "关于", items: ["openRename", "openAuthInfo", "openPrivacy"] },
+  { title: "关于", items: ["openSkin", "openRename", "openAuthInfo", "openPrivacy"] },
 ];
 
 /* M01 原来菜单（App.vue 的 menu 页）里的入口。充电记录从菜单挪到了标签栏。 */

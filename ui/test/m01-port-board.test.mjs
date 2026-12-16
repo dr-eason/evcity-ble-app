@@ -21,9 +21,9 @@ import { atModeStream, javaSource, phoneKeeps, splitFrames } from "./helpers/m01
 /* M01 仓库里的固件头文件和协议文档，拷了一份在 test/fixtures/m01/（见那里的 README.md）。 */
 const fixture = (name) => readFileSync(new URL("./fixtures/m01/" + name, import.meta.url), "utf8");
 
+import { readRepoText } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(repo, path), "utf8");
+const read = (path) => readRepoText(path);
 const T = (text) => text.replace(/⇥/g, "\t");
 const doc = fixture("M01蓝牙协议.md");
 const appVue = read("APP/ui/src/m01/M01App.vue");

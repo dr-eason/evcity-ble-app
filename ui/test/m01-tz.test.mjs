@@ -13,9 +13,7 @@ import * as tzModule from "../src/m01/tz.js";
 import { hasKey, languages, translate } from "../src/m01/i18n.js";
 import { tzPacks } from "../src/m01/packs-tz.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read } from "./helpers/repo-paths.mjs";
 
 test("39 个时区：整点 -12 到 +14，加 12 个半小时、45 分的", () => {
   const extra = [-570, -210, 210, 270, 330, 345, 390, 525, 570, 630, 765, 825];

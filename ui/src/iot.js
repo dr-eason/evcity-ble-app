@@ -60,16 +60,16 @@ export const IOT_PILE_GAP_MS = 2000;
 /* 存在手机上的已添加列表。 */
 export const IOT_STORE_KEY = "evc.iot.piles";
 export const IOT_MAX_PILES = 50;
-/* 设备 SN 就是蓝牙广播名 EVC_ / EVCM_ 后面那 6 位（固件 ble_name_from_uid，字母表 0-9A-Z），也是充电桩默认
+/* 设备 SN 就是蓝牙广播名 EVC_ / EVCM_ / EVCM02_ 后面那 6 位（固件 ble_name_from_uid，字母表 0-9A-Z），也是充电桩默认
  * OCPP 地址 ws://ocpp.evcity.cc:8899/ocpp16/<6 位 SN> 里的 <id>（t436u）。IOT 接口的 data.sn 发的就是这 6 位，
- * 不加 EVC_ / EVCM_。 */
+ * 不加 EVC_ / EVCM_ / EVCM02_。 */
 export const IOT_SN_LEN = 6;
 /* 早先（6 位规则以前）存下的条目：只要是可见 ASCII、没有空白、不超过这么长，读出来照旧能用，不改写。 */
 export const IOT_SN_MAX = 48;
 
 /* ---- SN 和已添加的列表 ---- */
 
-/* 添加时用户填的 SN：只去掉首尾空白，其余原样（不改大小写，不去掉也不加 EVC_ / EVCM_ 前缀）。
+/* 添加时用户填的 SN：只去掉首尾空白，其余原样（不改大小写，不去掉也不加 EVC_ / EVCM_ / EVCM02_ 前缀）。
  * 要正好 IOT_SN_LEN 个英文字母或数字；不合格返回 ""。粘了整段广播名（EVC_A1B2C3）就是不合格，不偷偷剥前缀。 */
 export function cleanSn(text) {
   const sn = String(text == null ? "" : text).trim();
@@ -132,7 +132,7 @@ export function savePiles(storage, list) {
 export function addPile(list, text, now) {
   const piles = normalPiles(list);
   const sn = cleanSn(text);
-  if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_" };
+  if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_" };
   if (piles.some((item) => item.sn === sn)) return { list: piles, error: "这个 SN 已经在列表里" };
   if (piles.length >= IOT_MAX_PILES) return { list: piles, error: "最多添加 50 台" };
   return { list: piles.concat([{ sn, addedAt: Number.isFinite(now) ? now : 0 }]), error: "" };
@@ -156,7 +156,7 @@ export function updatePile(list, oldSn, edit) {
   let sn = oldSn;
   if (typed !== oldSn) {
     sn = cleanSn(typed);
-    if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_", sn: oldSn };
+    if (!sn) return { list: piles, error: "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_", sn: oldSn };
     if (piles.some((item, i) => i !== at && item.sn === sn)) return { list: piles, error: "这个 SN 已经在列表里", sn: oldSn };
   }
   const name = cleanAlias(want.name);
@@ -178,7 +178,7 @@ export function pileLabel(item) {
 /* ---- 扫码添加（t479u）----
  * 充电桩屏幕上的二维码默认就是 6 位 SN（AC06 固件 t478u），用户也可能改成任意字符串。从扫到的文本里取 SN：
  *   1. 去首尾空白后本身就是 6 位英文字母或数字：原样用（不改大小写，和 cleanSn 一样）；
- *   2. EVC_XXXXXX / EVCM_XXXXXX（前缀不分大小写）：取后面 6 位；
+ *   2. EVC_XXXXXX / EVCM_XXXXXX / EVCM02_XXXXXX（前缀不分大小写）：取后面 6 位；
  *   3. 网址：先看查询参数 sn（不分大小写），再看路径最后一段（例如 ws://…/ocpp16/A1B2C3），每一段按 1、2 认，
  *      最后是只有一个像 SN 的查询参数值；网址里取不到就算取不到，不再往下按文字找；
  *   4. 其余文字：写明 SN 的（SN:A1B2C3、SN=A1B2C3）优先；否则找单独出现的 6 位（前后不是字母数字），
@@ -190,7 +190,7 @@ function snOfToken(text) {
   const t = String(text == null ? "" : text).trim();
   const sn = cleanSn(t);
   if (sn) return sn;
-  const m = /^EVCM?_([0-9A-Za-z]{6})$/i.exec(t);
+  const m = /^EVC(?:M(?:02)?)?_([0-9A-Za-z]{6})$/i.exec(t);
   return m ? m[1] : "";
 }
 
@@ -223,10 +223,10 @@ export function extractSn(text) {
   if (direct) return direct;
   const fromUrl = snOfUrl(t);
   if (fromUrl !== null) return fromUrl;
-  const labeled = /(?:^|[^0-9A-Za-z])SN\s*[:=：]?\s*(?:EVCM?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z])/i.exec(t);
+  const labeled = /(?:^|[^0-9A-Za-z])SN\s*[:=：]?\s*(?:EVC(?:M(?:02)?)?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z_])/i.exec(t);
   if (labeled) return labeled[1];
   const found = [];
-  for (const m of t.matchAll(/(?:^|[^0-9A-Za-z_])(?:EVCM?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z_])/gi)) {
+  for (const m of t.matchAll(/(?:^|[^0-9A-Za-z_])(?:EVC(?:M(?:02)?)?_)?([0-9A-Za-z]{6})(?![0-9A-Za-z_])/gi)) {
     if (!found.includes(m[1])) found.push(m[1]);
   }
   if (found.length === 1) return found[0];

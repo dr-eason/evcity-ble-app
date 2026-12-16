@@ -10,10 +10,17 @@ function putU32(bytes, at, v) {
 export function fwImage(kind, opts = {}) {
   const bytes = new Uint8Array(4096).fill(0xFF);
   bytes.set([0x00, 0x80, 0x01, 0x20, 0x01, 0xC1, 0x00, 0x08]);
+  if (kind === "m01") bytes.fill(0, 0x130, 0x138);
+  if (kind === "m02") {
+    kind = "m01";
+    const panel = opts.dwin || opts.pilot ? 0x0032304d : 0x0232304d;
+    putU32(bytes, 0x130, panel);
+    putU32(bytes, 0x134, ~panel);
+  }
   const model = opts.model != null ? opts.model : FW_ID_MODELS[kind];
   const markAt = 0x800;
   const mark = opts.mark != null ? opts.mark : (kind === "m01" ? "M01VER=" : "AC06VER=") + "3.05.00";
-  bytes.set(new TextEncoder().encode(mark + "\0"), markAt);
+  bytes.set(new TextEncoder().encode(mark + "\0" + (opts.dwin ? "J7DW" : "")), markAt);
   putU32(bytes, FW_ID_OFFSET, opts.magic != null ? opts.magic : FW_ID_MAGIC);
   putU32(bytes, FW_ID_OFFSET + 4, model);
   putU32(bytes, FW_ID_OFFSET + 8, opts.inv != null ? opts.inv : (~model) >>> 0);

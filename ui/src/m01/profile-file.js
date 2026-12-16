@@ -9,7 +9,7 @@
  * 3.05 起 body.wifi 里可以多一个 ip（WiFi 的 IP 设置，见 profile.js 的 blankBody）。这是可选字段，
  * 和 apn、plim、tz 一样不升 PROFILE_FORMAT：旧 App 导出的、没有这个字段的文件照样能导入。 */
 
-import { blankBody, cleanProfileName } from "./profile.js";
+import { blankBody, cleanProfileName, profilePlimError } from "./profile.js";
 
 export const PROFILE_KEY = "m01-oneclick";
 export const PROFILE_MODEL = "M01";
@@ -85,7 +85,7 @@ function sameProfile(a, b) {
 
 /* 读导入的文件。认三种写法：导出文件（{ kind, format, profiles }）、记录数组、单独一条记录。
  * 有一条不合格就整份不导入，返回 { error, vars }；合格返回 { list, same }。 */
-export function importText(text, existing, newId) {
+export function importText(text, existing, newId, type) {
   const raw = String(text == null ? "" : text);
   if (new TextEncoder().encode(raw).length > IMPORT_MAX_BYTES) return { error: "文件太大，不是一键配置文件" };
   let data;
@@ -118,6 +118,10 @@ export function importText(text, existing, newId) {
     const name = cleanProfileName(item.name);
     if (!name || typeof item.name !== "string") return { error: "第 {n} 份配置的名称不能用", vars: { n } };
     if (!bodyOk(item.body)) return { error: "第 {n} 份配置不能用", vars: { n } };
+    if (item.body.plim != null) {
+      const error = profilePlimError(item.body.plim, type);
+      if (error) return { error };
+    }
     const body = JSON.parse(JSON.stringify(item.body));
     const savedAt = Number.isFinite(item.savedAt) ? item.savedAt : Date.now();
     const record = { format: PROFILE_FORMAT, id: "", name, savedAt, model: PROFILE_MODEL, body };

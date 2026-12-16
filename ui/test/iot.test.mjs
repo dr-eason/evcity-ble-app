@@ -39,7 +39,7 @@ function memStore() {
   };
 }
 
-test("SN（t436u）：正好 6 位英文字母或数字；只去首尾空白，不改大小写，不剥也不加 EVC_ / EVCM_", () => {
+test("SN（t436u）：正好 6 位英文字母或数字；只去首尾空白，不改大小写，不剥也不加 EVC_ / EVCM_ / EVCM02_", () => {
   assert.equal(IOT_SN_LEN, 6);
   assert.equal(cleanSn("  A1B2C3 \n"), "A1B2C3");
   assert.equal(cleanSn("019282"), "019282");
@@ -60,7 +60,7 @@ test("SN（t436u）：正好 6 位英文字母或数字；只去首尾空白，�
   /* 发 API 用的就是列表里的 sn，iot.js / remote-fw.js 不拼前缀。 */
   for (const file of ["src/iot.js", "src/remote-fw.js", "src/IotPile.vue"]) {
     const code = ui(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
-    assert.ok(!/["'`]EVCM?_["'`]\s*\+|\+\s*["'`]EVCM?_/.test(code), file + " 不拼 EVC_ / EVCM_");
+    assert.ok(!/["'`]EVCM?_["'`]\s*\+|\+\s*["'`]EVCM?_/.test(code), file + " 不拼 EVC_ / EVCM_ / EVCM02_");
   }
 });
 
@@ -70,8 +70,8 @@ test("已添加的列表：加、重复、删除、上限；存进 localStorage�
   got = addPile(got.list, "B60007", 2000);
   assert.equal(got.error, "这个 SN 已经在列表里");
   assert.equal(got.list.length, 1);
-  assert.equal(addPile(got.list, "a b", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
-  assert.equal(addPile(got.list, "EVC_A1B2C3", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_");
+  assert.equal(addPile(got.list, "a b", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_");
+  assert.equal(addPile(got.list, "EVC_A1B2C3", 1).error, "SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_");
   got = addPile(got.list, "A1B2C3", 3000);
   assert.deepEqual(got.list.map((x) => x.sn), ["B60007", "A1B2C3"]);
   const store = memStore();
@@ -135,7 +135,7 @@ test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡
   assert.match(vue, /<IotPile v-else-if="page === 'iot'/);
   /* 返回键、系统返回都回扫描页。 */
   assert.match(vue, /if \(page\.value === "iot" \|\| page\.value === "iotadd" \|\| page\.value === "iotedit"\) \{\s*leaveIot\(\);/);
-  assert.ok(vue.includes("t('通讯协议')"), "「通讯协议」不能改回去");
+  assert.ok(vue.includes("t('热更新') }} <bdi dir=\"ltr\">{{ h5RevText"), "版本行应标注「热更新」");
 });
 
 /* ---- 二 ---- */

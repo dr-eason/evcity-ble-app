@@ -14,9 +14,7 @@ import { phasePacks } from "../src/packs-phase.js";
 import { parseAuthLine, resendable } from "../src/auth.js";
 import { SETTINGS_GROUPS } from "../src/tabs.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 /* 日语的“三相”和中文同形，翻出来和键一样是对的。 */
 const sameAsKey = (lang, key) => lang === "ja" && key === "三相";
 
@@ -53,12 +51,14 @@ test("两种相位：0 单相、1 三相，和固件 screen.c 的 PHM1 一样", 
   assert.equal(phaseName(0), "单相");
   assert.equal(phaseName(1), "三相");
   assert.equal(phaseName(2), "");
-  const screen = read("AC06/app/src/screen.c");
-  assert.match(screen, /0 单相，主页用图标 16。1 三相/);
-  assert.match(screen, /PHASE_FLASH_MAGIC\s+0x50484D31u/);
+  if (hasRepoPath("AC06/app/src/screen.c")) {
+    const screen = read("AC06/app/src/screen.c");
+    assert.match(screen, /0 单相，主页用图标 16。1 三相/);
+    assert.match(screen, /PHASE_FLASH_MAGIC\s+0x50484D31u/);
+  }
 });
 
-test("固件认这两条命令，应答格式和这里解析的一样", () => {
+test("固件认这两条命令，应答格式和这里解析的一样", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const wb2 = read("AC06/app/src/wb2.c");
   assert.match(wb2, /strcmp\(text, "PHASEGET"\) == 0 \|\| strncmp\(text, "PHASESET\\t", 9\) == 0/);
   assert.match(wb2, /ble_queue\(screen_phase_three\(\) \? "PHASE 1" : "PHASE 0"\);/);

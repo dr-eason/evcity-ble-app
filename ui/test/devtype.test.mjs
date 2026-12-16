@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_UNKNOWN, deviceType, needsSwitch, profileFor, rememberType,
+  TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_M02, TYPE_UNKNOWN, deviceType, needsSwitch, profileFor, rememberType,
   rememberedType, typeFromName, typeFromStatus, typeKey,
 } from "../src/devtype.js";
 
@@ -16,7 +16,7 @@ function memory(init) {
   };
 }
 
-test("广播名：第 4 个字符 M 是 M01，_ 是 AC06，别的认不出", () => {
+test("广播名：兼容旧 M01 及 AC06，别的认不出", () => {
   /* M01 现在的广播名：EVCM_ 加 6 位，11 个字符。 */
   assert.equal(typeFromName("EVCM_A1B2C3"), TYPE_M01);
   assert.equal(typeFromName("evcm_a1b2c3"), TYPE_M01);
@@ -39,7 +39,7 @@ test("第一行状态：STAT 开头是 AC06，ACK SYS（制表符）是 M01；�
   }
 });
 
-test("按地址记住类型：只记 ac06 / m01，读回来认不出的值当没记", () => {
+test("按地址记住类型：只记 ac06 / m01 / m02，读回来认不出的值当没记", () => {
   const store = memory();
   assert.equal(rememberedType("AA", store), "");
   assert.equal(rememberType("AA", TYPE_M01, store), true);
@@ -79,5 +79,33 @@ test("要不要换模块、行首表用哪张", () => {
   assert.equal(profileFor(TYPE_M01), "m01");
   assert.equal(profileFor(TYPE_AC06), "ac06");
   assert.equal(profileFor(TYPE_UNKNOWN), "ac06");
-  assert.deepEqual(Object.keys(TYPE_LABELS).sort(), ["ac06", "m01", "unknown"]);
+  assert.deepEqual(Object.keys(TYPE_LABELS).sort(), ["ac06", "m01", "m02", "unknown"]);
+});
+
+test("M02 是独立机型，明确广播优先于同地址的旧机型，沿用 M 系列协议", () => {
+  const store = memory();
+  const addr = "AA";
+  assert.equal(typeFromName("evcm02_a1b2c3"), TYPE_M02);
+  assert.equal(typeFromName("EVCM02XYZZ"), TYPE_M01, "旧测试版 SN 以 02 开头");
+  for (const [name, type] of [["EVCM_A1B2C3", TYPE_M01], ["EVCM02_A1B2C3", TYPE_M02], ["EVCM_A1B2C3", TYPE_M01]]) {
+    assert.equal(deviceType({ addr, name }, store), type);
+    assert.equal(rememberType(addr, type, store), true);
+    assert.equal(rememberedType(addr, store), type);
+    assert.equal(deviceType({ addr, name: "" }, store), type);
+  }
+  assert.equal(profileFor(TYPE_M02), "m01");
+  assert.equal(needsSwitch(TYPE_M02, TYPE_M01), false);
+  assert.equal(needsSwitch(TYPE_M01, TYPE_M02), false);
+  assert.equal(needsSwitch(TYPE_AC06, TYPE_M02), true);
+  assert.equal(needsSwitch(TYPE_M02, TYPE_AC06), true);
+});
+
+test("SYS 只读字段 12，旧版 SYS 和 PORTS 不覆盖已知 M02", () => {
+  const old = "ACK SYS\t1.3.6\t10\t230.4\t31\t1\t-\tDOWN\tOFF\t-\tM02\tFF";
+  assert.equal(typeFromStatus(old), TYPE_M01);
+  assert.equal(typeFromStatus(old, TYPE_M02), TYPE_M02);
+  assert.equal(typeFromStatus(old + "\tM02", TYPE_M01), TYPE_M02);
+  assert.equal(typeFromStatus(old + "\tM01", TYPE_M02), TYPE_M01);
+  assert.equal(typeFromStatus(old + "\tM02X\tM02"), TYPE_M01);
+  assert.equal(typeFromStatus("ACK PORTS\t10\tP,0,0,0", TYPE_M02), TYPE_M02);
 });

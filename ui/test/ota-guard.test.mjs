@@ -60,12 +60,13 @@ test("AC06 页面（App.vue）：选文件时先查类型，不对就不进“�
   assert.ok(begin.indexOf("firmwareTypeError") < begin.indexOf("OTAPREP") || begin.indexOf("OTAPREP") < 0);
 });
 
-test("M01 页面（m01/M01App.vue）：同样先查类型，只收 M01VER=", () => {
+test("M01 / M02 共用页面（m01/M01App.vue）：同样先查类型，只收 M01VER=", () => {
   const vue = src("m01/M01App.vue");
   const pick = vue.slice(vue.indexOf("function onFirmwareFile("), vue.indexOf("function acceptDowngrade("));
-  assert.ok(pick.indexOf('firmwareTypeError("m01", image)') > 0);
-  assert.ok(pick.indexOf('firmwareTypeError("m01", image)') < pick.indexOf("firmwareLooksValid(image)"));
-  assert.match(vue, /async function beginUpgrade\(\) \{\n  if \(!otaImage \|\| firmwareTypeError\("m01", otaImage\)\) return;/);
+  assert.ok(pick.indexOf('firmwareTypeError(props.deviceType, image, otaPanel.value)') > 0);
+  assert.ok(pick.indexOf('firmwareTypeError(props.deviceType, image, otaPanel.value)') < pick.indexOf("firmwareLooksValid(image)"));
+  const begin = vue.slice(vue.indexOf("async function beginUpgrade("), vue.indexOf('roundTrip("OTAPREP"'));
+  assert.match(begin, /const typeError = firmwareTypeError\(props\.deviceType, otaImage, otaPanel\.value\);\s*if \(typeError\) \{[^}]*return;/);
   /* M01 自己的版本标记还是 M01VER=。 */
   assert.match(vue, /const mark = "M01VER=";/);
 });
@@ -145,4 +146,58 @@ test("t443u 两页：桩回 ACK OTAEND FAIL MODEL 时不重试，写清是桩拒
       assert.notEqual(translate(id, key), key, id + ": " + key);
     }
   }
+});
+
+test("M02 升级要求 M01 型号块和 0x130 处完整 M02 正反标记", () => {
+  assert.equal(firmwareTypeError("m02", fwImage("m02")), "");
+  assert.equal(firmwareTypeError("m01", fwImage("m02")), "");
+  assert.equal(firmwareTypeError("m01", fwImage("m01")), "");
+  assert.match(firmwareTypeError("m02", fwImage("ac06")), /AC06.*M02/);
+  const missing = firmwareTypeError("m02", fwImage("m01"));
+  assert.match(missing, /M02 兼容标记/);
+  for (const { id } of languages) if (id !== "zh") assert.notEqual(translate(id, missing), missing, id);
+  for (const bytes of [image("M01VER=3.05.01"), image("M02VER=3.05.01"), fwImage("m02", { magic: 0 }), null]) {
+    assert.equal(firmwareTypeError("m02", bytes), missing);
+  }
+  for (let pos = 0x130; pos < 0x138; pos++) {
+    const bad = fwImage("m02");
+    bad[pos] ^= 1;
+    assert.equal(firmwareTypeError("m02", bad), missing, "0x" + pos.toString(16));
+  }
+  assert.match(firmwareTypeError("m02", fwImage("m02", { inv: 0 })), /型号块坏了/);
+});
+
+import { reportedPanel, fwState } from "../src/m01/fw-compat.js";
+import { imagePanel, PANEL_ERROR } from "../src/ota-guard.js";
+
+test("J7 两种外设互斥，老联调固件须确认，不能按 3.08 或二维码位猜外设", () => {
+  assert.equal(reportedPanel(fwState("3.07.05", "FFFF"), "m01"), "digital");
+  assert.equal(reportedPanel(fwState("3.08.00", "1FFFF"), "m02"), "pilot");
+  assert.equal(reportedPanel(fwState("3.08.00", "7FFFF"), "m02"), "");
+  assert.equal(reportedPanel(fwState("3.08.00", "2FFFF"), "m01"), "dwin");
+  assert.equal(reportedPanel(fwState("3.08.00", "3FFFF"), "m02"), "dwin");
+  assert.equal(reportedPanel(fwState("3.08.00", "4FFFF"), "m02"), "digital");
+  assert.equal(reportedPanel(fwState("3.09.00", ""), "m01"), "");
+  const dwin = fwImage("m02", { dwin: true });
+  const digital = fwImage("m02");
+  for (const kind of ["m01", "m02"]) {
+    for (const [image, panel] of [[dwin, "dwin"], [digital, "digital"]]) {
+      assert.equal(imagePanel(image), panel);
+      for (const actual of ["dwin", "digital", "pilot", ""]) {
+        assert.equal(firmwareTypeError(kind, image, actual), panel === actual ? "" : PANEL_ERROR);
+      }
+    }
+    assert.ok(firmwareTypeError(kind, fwImage("m02", { pilot: true }), "dwin"));
+    assert.ok(firmwareTypeError(kind, fwImage("m01"), "dwin"));
+  }
+  const off = dwin.indexOf(0, 0x800) + 1;
+  for (let i = 0; i < 4; i++) {
+    const corrupt = dwin.slice();
+    corrupt[off + i] ^= 1;
+    assert.equal(imagePanel(corrupt), "");
+    assert.equal(imagePanel(dwin.slice(0, off + i)), "");
+  }
+  const ambiguous = dwin.slice();
+  ambiguous.set(digital.slice(0x130, 0x138), 0x130);
+  assert.equal(imagePanel(ambiguous), "");
 });

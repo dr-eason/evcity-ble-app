@@ -26,9 +26,7 @@ import { COMMANDS, GATED, OLD } from "./helpers/m01-fw-versions.mjs";
 /* M01 仓库里的固件头文件和协议文档，拷了一份在 test/fixtures/m01/（见那里的 README.md）。 */
 const fixture = (name) => readFileSync(new URL("./fixtures/m01/" + name, import.meta.url), "utf8");
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read, resolveRepoPath } from "./helpers/repo-paths.mjs";
 const T = (text) => text.replace(/⇥/g, "\t");
 const capsHeader = fixture("ble_caps.h");
 const appConfig = fixture("app_config.h");
@@ -102,7 +100,7 @@ test("能力表：key、位号不重复，位号从 0 连着排，since 是能�
   assert.throws(() => capSince("noSuchCap"));
 });
 
-test("固件 ble_caps.h：位号、名字、注释里的版本和能力表一一对应；BLE_CAPS 正好是这一版该有的", () => {
+test("固件 ble_caps.h：位号、名字、注释里的版本和能力表一一对应；公共能力和 M02 迪文屏专有能力分开", () => {
   const defs = [...capsHeader.matchAll(/#define (BLE_CAP_[A-Z_]+)\s+(\d+)u\s+\/\* (\d+\.\d+\.\d+) /g)];
   assert.equal(defs.length, CAPS.length, "ble_caps.h 和 fw-compat.js 的项数不一样");
   for (const cap of CAPS) {
@@ -111,14 +109,26 @@ test("固件 ble_caps.h：位号、名字、注释里的版本和能力表一一
     assert.equal(Number(def[2]), cap.bit, cap.key);
     assert.equal(def[3], cap.since, cap.key);
   }
-  /* BLE_CAPS 里列的就是 since 不晚于这一版、没有去掉的那些。 */
-  const mask = capsHeader.slice(capsHeader.indexOf("#define BLE_CAPS "));
+  /* 不能把下方 M02 迪文屏专有掩码一并算进 BLE_CAPS。 */
+  const mask = capsHeader.replace(/\\\r?\n/g, " ").match(/^#define BLE_CAPS\s+.*$/m)[0];
   const listed = new Set([...mask.matchAll(/1uL << (BLE_CAP_[A-Z_]+)/g)].map((m) => m[1]));
   for (const cap of CAPS) {
-    const want = compareVersion(cap.since, FW_NOW) <= 0 && !(cap.until && compareVersion(cap.until, FW_NOW) <= 0);
+    const want = !["portQr", "digitalPanel", "dwinPanel"].includes(cap.key) && compareVersion(cap.since, FW_NOW) <= 0 && !(cap.until && compareVersion(cap.until, FW_NOW) <= 0);
     assert.equal(listed.has(camelToMacro(cap.key)), want, cap.key);
   }
-  /* wb2.c 把它放在 ACK SYS 的最后一个字段。 */
+  assert.match(capsHeader, /#define BLE_CAPS_M02_DWIN\s+\(BLE_CAPS_DWIN \| \(1uL << BLE_CAP_PORT_QR\)\)/);
+});
+
+test("portQr 使用 bit 16，ACK SYS 第 12 字段的 M02 机型不能替代能力位", () => {
+  assert.deepEqual(CAPS.find((cap) => cap.key === "portQr"), { key: "portQr", bit: 16, since: "3.08.00" });
+  assert.equal(supports(stateOf("3.07.99"), "portQr"), false);
+  assert.equal(supports(stateOf("3.08.00"), "portQr"), true);
+  for (const [bits, allowed] of [["FFFF", false], ["10000", true], ["1FFFF", true], ["2FFFF", false]]) {
+    const got = parseSys(sysLine("3.08.00", bits) + "\tM02");
+    assert.equal(got.model, "M02");
+    assert.equal(got.caps, bits);
+    assert.equal(supports(fwState(got.fw, got.caps), "portQr"), allowed, bits);
+  }
 });
 
 test("协议文档 4.3 的 ACK SYS 样例：老的没有能力位，1.3.4 的带能力位，App 都认得出版本", () => {
@@ -134,8 +144,9 @@ test("协议文档 4.3 的 ACK SYS 样例：老的没有能力位，1.3.4 的带
       assert.equal(supports(st, cap.key), ((parseInt(got.caps, 16) >>> cap.bit) & 1) === 1, got.fw + " " + cap.key);
     }
   }
-  /* 至少有一个样例是这一版固件的、能力位齐全。 */
-  assert.ok(withCaps.some((got) => got.caps === ALL_BITS), "协议文档里没有能力位齐全（" + ALL_BITS + "）的 ACK SYS 样例");
+  /* 两种 J7 互斥，各自需要一个完整样例。 */
+  for (const mask of ["3FFFF", "4FFFF"]) assert.ok(withCaps.some((got) => got.caps === mask), mask);
+  assert.ok(!withCaps.some((got) => (parseInt(got.caps, 16) & 0x60000) === 0x60000));
 });
 
 
@@ -469,7 +480,7 @@ test("App.vue：连上先拿固件版本，换桩、断开清掉；别处只问 
     assert.ok(asked.has(key) || script.includes('"' + key + '"'), key);
   }
   /* 不在 fw-compat.js 以外比版本号、猜固件新旧。 */
-  const src = resolve(root, "APP/ui/src/m01");
+  const src = resolveRepoPath("APP/ui/src/m01");
   for (const file of readdirSync(src)) {
     if (file === "fw-compat.js" || !/\.(js|vue)$/.test(file)) continue;
     const text = readFileSync(resolve(src, file), "utf8");

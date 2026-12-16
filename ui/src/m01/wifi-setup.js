@@ -1,18 +1,47 @@
 /* WiFi 配网页（App.vue 的 wifi、pass 两页）的规则：主板联网开关关着时说清楚原因，
  * 搜索热点等不到结果时不一直转圈。命令和应答见 文档/04-协议/M01蓝牙协议.md 5.7。
  *
- * 主板上的联网开关（拨码第 1 位）关着时，WIFISWSET⇥1、WJOIN、OCPPSWSET⇥1、LTESET⇥1 都回
- * FAIL，WSCAN 也马上回 ACK WSCAN FAIL（老固件回 ACK WSCAN OK，之后什么都不来）。
- * 开关状态在 PAYGET 的应答里（ports.js 的 parsePay，net 字段），桩上电时采样一次。 */
+ * 主板上的联网开关（拨码第 1 位）。开关状态在 PAYGET 的应答里（ports.js 的 parsePay，net 字段）。
+ *   - 有 dipLive 的固件（fw-compat.js，M01 3.07.01 起）：开关拨了马上生效，不用重新上电。关着是蓝牙模式
+ *     （WiFi、OCPP、4G 不跑），开着是 WiFi 模式（蓝牙关掉，手机连不上）。所以手机连得上时开关
+ *     一定是关的：WIFISWSET、OCPPSWSET、LTESET、WJOIN 回 OK，只存不联网，WSCAN 照扫（只扫描，不连热点、
+ *     不连平台，手机不断；WiFi 页的说明是 WIFI_SCAN_SAVE_NOTE）；
+ *     打开开关后按存下的设置联网。App 不拦，只在页上说明（NET_SAVE_NOTE）。
+ *   - 更早的固件：开关上电时采样一次。关着时 WIFISWSET⇥1、WJOIN、OCPPSWSET⇥1、LTESET⇥1 都回
+ *     FAIL，WSCAN 也马上回 ACK WSCAN FAIL（再老的固件回 ACK WSCAN OK，之后什么都不来）。 */
 
 export const NET_OFF_NOTE = "主板上的联网开关是关的，WiFi、OCPP、4G 都打不开。把它打开后要重新上电";
+export const NET_SAVE_NOTE =
+  "主板上的联网开关是关的，充电桩现在只开蓝牙。这里的设置会保存，打开联网开关后按这些设置联网，不用重新上电；那时蓝牙关掉，手机连不上";
+export const WIFI_SAVED_NOTE = "热点已保存，打开联网开关后连接";
+/* WiFi 页在蓝牙模式（dipLive，联网开关关着）下的说明：搜索热点照常能用，桩只扫描，不连热点、不连平台，
+ * 手机不断开（M01 3.07.01 起，蓝牙协议 5.7）。别的页（OCPP、4G）仍用 NET_SAVE_NOTE。 */
+export const WIFI_SCAN_SAVE_NOTE =
+  "主板上的联网开关是关的，充电桩现在只开蓝牙。可以搜索热点，这时只搜索、不连接；选好的热点和密码会保存，打开联网开关后才连接，那时蓝牙关掉，手机连不上";
 export const SCAN_LOST_NOTE = "没有收到搜索结果，请再试一次";
 /* 桩上一次扫描最多 15 秒，32 个热点一行一行发完再加几秒。 */
 export const SCAN_LIMIT_MS = 25000;
 
-/* PAYGET 读到联网开关关着。还没读到时不算：照常发命令，由桩的应答说话。 */
-export function netSwitchOff(payKnown, pay) {
-  return !!payKnown && !!pay && pay.net === false;
+/* PAYGET 读到联网开关关着，而且固件在开关关着时拒收联网设置（没有 dipLive）。还没读到时不算：
+ * 照常发命令，由桩的应答说话。live = 固件有 dipLive：设置照收，这里一律是假。 */
+export function netSwitchOff(payKnown, pay, live) {
+  return !live && !!payKnown && !!pay && pay.net === false;
+}
+
+/* 固件有 dipLive，PAYGET 读到联网开关关着（蓝牙模式）：联网设置只存，打开开关后才用。 */
+export function netSaveOnly(payKnown, pay, live) {
+  return !!live && !!payKnown && !!pay && pay.net === false;
+}
+
+/* 点"搜索热点"时能不能发 WSCAN。返回 null = 发；"net" = 不发，提示联网开关关着（NET_OFF_NOTE）；
+ * "scanOff" = 不发，提示先打开 WiFi 开关（lackNote 的 scanOff）。
+ *   netOff：netSwitchOff() 的结果。只有没有 dipLive 的老固件在联网开关关着时才为真，这种固件回 FAIL。
+ *           有 dipLive 的固件（3.07.01 起）联网开关关着是蓝牙模式，照发：桩只扫描，不连热点、不连平台。
+ *   wifiOn：WiFi 开关（WIFISWGET；dipLive 固件回保存的值）。anytime：固件有 wscanAnytime（1.3.2 起）。 */
+export function scanGate(netOff, wifiOn, anytime) {
+  if (netOff) return "net";
+  if (!wifiOn && !anytime) return "scanOff";
+  return null;
 }
 
 /* 设置被桩拒绝（FAIL）时的提示：联网开关关着就说开关，否则用原来那句。 */

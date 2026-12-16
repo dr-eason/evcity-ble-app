@@ -13,9 +13,7 @@ import { hasKey, languages } from "../src/m01/i18n.js";
 /* M01 仓库里的固件头文件和协议文档，拷了一份在 test/fixtures/m01/（见那里的 README.md）。 */
 const fixture = (name) => readFileSync(new URL("./fixtures/m01/" + name, import.meta.url), "utf8");
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read } from "./helpers/repo-paths.mjs";
 const SAMPLE = "ACK ADV restarts=3 fail=1 resets=0 reason=periodic reboots=2 drops=37";
 
 test("ACK ADV：六个字段都解析出来", () => {

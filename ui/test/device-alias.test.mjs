@@ -103,8 +103,8 @@ test("界面：扫描卡片显示别名、副标题留真实广播名；AC06、M
     assert.ok(!/send\(|sendSet\(|ask\(|BLENAME|NAMESET/.test(body), file + " 改名不发任何命令");
   }
   /* M01 的标题显示别名，超级密码等仍用真实广播名 linkName。 */
-  assert.ok(!m01.includes("{{ linkName || 'M01' }}"));
-  assert.equal((m01.match(/\{\{ linkShown \|\| 'M01' \}\}/g) || []).length, 3);
+  assert.ok(!m01.includes("{{ linkName || model }}"));
+  assert.equal((m01.match(/\{\{ linkShown \|\| model \}\}/g) || []).length, 3);
   assert.match(vue, /rememberAfterSuperset\(have, pin, linkItem \? linkItem\.name : ""/, "超级密码仍按真实广播名");
 });
 

@@ -24,7 +24,7 @@ function toHex(text) {
 }
 
 const PLIM_MIN = 50;
-const PLIM_MAX = 2000;
+const PLIM_MAX = 800;                    /* 单路最多 800 W（3.07.03 起；老固件是 2000） */
 
 /* 假桩：M01 1.0.0，出厂状态。opts.flashFail：功率上限写不进用户页；opts.forget：这几条
  * 设置命令回 OK 但其实没存。opts.wip：3.05 的固件，有 WIPGET / WIPSET（能力位 wifiIp），
@@ -281,7 +281,7 @@ function restore(pile, body, can) {
 function configured(pile) {
   Object.assign(pile.st, {
     over: 260, under: 185,
-    plim: [800, 1200, 400, 800, 2000, 50, 800, 800, 600, 1000],
+    plim: [800, 700, 400, 800, 750, 50, 800, 800, 600, 650],
     cards: ["A1B2C3D4", "", "0123456789", "", "", "CARD6", "", "", "", "ZZ"],
     ocfw: { on: true, text: "V9.9.9" }, tel: true, netstop: { on: true, sec: 120 },
     wifiOn: true, ssid: "Shop_5G", pass: "p w,AP 1 ACK x", ocppOn: true, url: "ws://csms.example:8080/ocpp/EVC1",
@@ -311,7 +311,7 @@ test("出厂状态的桩：各项全部读到，默认值和协议文档一致",
   assert.deepEqual(failed, []);
   assert.deepEqual(body.safety, { over: DEFAULT_OVER_V, under: DEFAULT_UNDER_V });
   assert.deepEqual(body.plim, Array(10).fill(800));
-  assert.deepEqual(body.plimRange, { min: 50, max: 2000 });
+  assert.deepEqual(body.plimRange, { min: 50, max: 800 });
   assert.deepEqual(body.wifi, { on: false, ssid: "", pass: "" });
   assert.deepEqual(body.ocpp, { on: false, url: "" });
   assert.deepEqual(body.apn, { proto: 0, apn: "", user: "", pass: "" });
@@ -327,7 +327,7 @@ test("配置过的桩：读到的和桩里一致", () => {
   const { body, failed } = backup(pile);
   assert.deepEqual(failed, []);
   assert.deepEqual(body.safety, { over: 260, under: 185 });
-  assert.deepEqual(body.plim, [800, 1200, 400, 800, 2000, 50, 800, 800, 600, 1000]);
+  assert.deepEqual(body.plim, [800, 700, 400, 800, 750, 50, 800, 800, 600, 650]);
   assert.deepEqual(body.ocfw, { on: true, text: "V9.9.9" });
   assert.equal(body.tel, true);
   assert.deepEqual(body.netstop, { on: true, sec: 120 });
@@ -379,7 +379,7 @@ test("还原：备份下发到另一台桩，每项读回一致，再备份一�
 
 test("功率上限：10 路各不相同时一路一条 PLIMSET；都一样时用端口 0 一条设完", () => {
   const body = blankBody();
-  body.plim = [800, 1200, 400, 800, 2000, 50, 800, 800, 600, 1000];
+  body.plim = [800, 700, 400, 800, 750, 50, 800, 800, 600, 650];
   let plan = writePlan("plim", body);
   assert.deepEqual(plan.list.map((step) => step.command), body.plim.map((w, i) => "PLIMSET\t" + (i + 1) + "\t" + w));
   body.plim = Array(10).fill(600);
@@ -392,11 +392,11 @@ test("功率上限：10 路各不相同时一路一条 PLIMSET；都一样时用
 
 test("功率上限：应答只认自己那一路的 ACK PLIMSET，不把后面补的 ACK PLIM 当成它", () => {
   const body = blankBody();
-  body.plim = [800, 1200, 400, 800, 2000, 50, 800, 800, 600, 1000];
+  body.plim = [800, 700, 400, 800, 750, 50, 800, 800, 600, 650];
   const step = writePlan("plim", body).list[1];
   assert.equal(step.accept("ACK PLIMSET\t2\tOK"), true);
   assert.equal(step.accept("ACK PLIMSET\t3\tOK"), false);
-  assert.equal(step.accept("ACK PLIM\t10\t50\t2000\t800,1200,800,800,800,800,800,800,800,800"), false);
+  assert.equal(step.accept("ACK PLIM\t10\t50\t800\t800,700,800,800,800,800,800,800,800,800"), false);
   assert.equal(step.ok("ACK PLIMSET\t2\tOK"), true);
   for (const [line, reason] of [["ACK PLIMSET\t2\tRANGE", "数值不在这台桩允许的范围内"],
     ["ACK PLIMSET\t2\tFLASH", "充电桩没有写进存储"], ["ACK PLIMSET\t2\tPORT", "充电桩没有接受"]]) {
@@ -407,7 +407,7 @@ test("功率上限：应答只认自己那一路的 ACK PLIMSET，不把后面�
   /* 读的那一步反过来：只认 ACK PLIM。 */
   const get = readPlan("plim").list[0];
   assert.equal(get.accept("ACK PLIMSET\t2\tOK"), false);
-  assert.equal(get.accept("ACK PLIM\t10\t50\t2000\t800,1200,800,800,800,800,800,800,800,800"), true);
+  assert.equal(get.accept("ACK PLIM\t10\t50\t800\t800,700,800,800,800,800,800,800,800,800"), true);
 });
 
 test("功率上限：备份里的值超出这台桩的范围、或者桩写不进去，这一项如实报失败", () => {
@@ -416,7 +416,7 @@ test("功率上限：备份里的值超出这台桩的范围、或者桩写不�
   let out = restore(makePile(), body);
   assert.deepEqual(out.failed, ["plim"]);
   assert.equal(out.reasons.plim, "数值不在这台桩允许的范围内");
-  body.plim = Array(10).fill(900);
+  body.plim = Array(10).fill(700);
   out = restore(makePile({ flashFail: true }), body);
   assert.deepEqual(out.failed, ["plim"]);
   assert.equal(out.reasons.plim, "充电桩没有写进存储");
@@ -424,6 +424,33 @@ test("功率上限：备份里的值超出这台桩的范围、或者桩写不�
   for (const bad of [[800], Array(10).fill(0), Array(10).fill("800"), Array(11).fill(800), Array(10).fill(80.5)]) {
     assert.ok(writePlan("plim", { plim: bad }).error, JSON.stringify(bad));
   }
+});
+
+test("功率上限：单路最多 800 W，老备份里超过的（老固件允许到 2000）App 不下发", () => {
+  /* 10 路：800 可以，801、1200、2000 整项不下发。 */
+  assert.deepEqual(writePlan("plim", { plim: Array(10).fill(800) }).list.map((step) => step.command), ["PLIMSET\t0\t800"]);
+  for (const big of [801, 1200, 2000]) {
+    const plim = Array(10).fill(600);
+    plim[4] = big;
+    const plan = writePlan("plim", { plim });
+    assert.equal(plan.list, undefined, String(big));
+    assert.equal(plan.error, "数值不在这台桩允许的范围内", String(big));
+  }
+  /* 并充：每组路数 × 800。两路并充 1600 可以、1601 不行；五路并充 4000 可以、4001 不行。 */
+  assert.ok(writePlan("plim", { plim: Array(5).fill(1600) }).list);
+  assert.equal(writePlan("plim", { plim: [1600, 1600, 1601, 1600, 1600] }).error, "数值不在这台桩允许的范围内");
+  assert.ok(writePlan("plim", { plim: Array(3).fill(2400) }).list);
+  assert.equal(writePlan("plim", { plim: [2400, 2401, 2400] }).error, "数值不在这台桩允许的范围内");
+  assert.ok(writePlan("plim", { plim: [4000, 4000] }).list);
+  assert.equal(writePlan("plim", { plim: [4000, 4001] }).error, "数值不在这台桩允许的范围内");
+  /* 还原到桩上：这一项记失败，原因写清楚，桩里的值不动。 */
+  const pile = makePile();
+  const body = backup(makePile()).body;
+  body.plim = [2000, 800, 800, 800, 800, 800, 800, 800, 800, 800];
+  const out = restore(pile, body);
+  assert.deepEqual(out.failed, ["plim"]);
+  assert.equal(out.reasons.plim, "数值不在这台桩允许的范围内");
+  assert.deepEqual(pile.st.plim, Array(10).fill(800));
 });
 
 test("还原：桩回了 OK 却没有真的存下来，读回核对能发现", () => {
@@ -581,10 +608,10 @@ test("并充中的桩：端口数是 5，功率上限按 5 路备份；下发到
   from.st.saved = 2;
   from.reboot();
   assert.equal(from.st.mode, 2);
-  from.st.plim = [1600, 1600, 1200, 1600, 3000];
+  from.st.plim = [1600, 1600, 1200, 1600, 1000];
   const { body, failed } = backup(from);
   assert.deepEqual(failed, []);
-  assert.deepEqual(body.plim, [1600, 1600, 1200, 1600, 3000]);
+  assert.deepEqual(body.plim, [1600, 1600, 1200, 1600, 1000]);
   assert.equal(body.par, 2);
   /* 第一次下发：桩还是 10 路，功率上限跳过；并充写上，桩重启成 5 路。 */
   const to = makePile();
@@ -598,7 +625,7 @@ test("并充中的桩：端口数是 5，功率上限按 5 路备份；下发到
   assert.deepEqual(out.skipped, []);
   assert.deepEqual(out.failed, []);
   assert.equal(out.rebooted, false);
-  assert.deepEqual(to.st.plim, [1600, 1600, 1200, 1600, 3000]);
+  assert.deepEqual(to.st.plim, [1600, 1600, 1200, 1600, 1000]);
   assert.deepEqual(backup(to).body, body);
   /* 端口数不是 10 / 5 / 3 / 2 的上限表不认。 */
   for (const n of [1, 4, 6, 11]) assert.ok(writePlan("plim", { plim: Array(n).fill(800) }).error, String(n));
@@ -913,5 +940,36 @@ test("IP 设置：一键配置里新出现的失败原因各语言的表里都�
   /* 并进 M01App.vue 的两处读取都带着能力（读的时候按 wifiIp 决定发不发 WIPGET）。 */
   const vue = read("src/m01/M01App.vue");
   assert.match(vue, /const plan = readPlan\(key, can\);/);
-  assert.match(vue, /mode === "read" \? readPlan\(section\.key, can\) : writePlan\(section\.key, body, can\)/);
+  assert.match(vue, /mode === "read" \? readPlan\(section\.key, can\)/);
+  assert.match(vue, /writePlan\(section\.key, body, can, props\.deviceType, plimReport\.value\)/);
+});
+
+test("M02 一键配置只允许 10 路独立和两路并充，旧 M01 备份不能绕过机型检查", () => {
+  for (const par of [1, 2, 3, 5]) {
+    const command = "PARSET\t" + par + "\t0";
+    assert.equal(writePlan("par", { par }, null, "m01").list[0].command, command);
+    const plan = writePlan("par", { par }, null, "m02");
+    if (par <= 2) assert.equal(plan.list[0].command, command);
+    else {
+      assert.equal(plan.list, undefined);
+      assert.match(plan.error, /M02.*10 路.*5 路/);
+    }
+  }
+});
+
+test("按目标机型校验整份功率列表，不使用旧备份自报上限", () => {
+  for (const [count, factor] of [[10, 1], [5, 2]]) {
+    const watts = 1500 * factor;
+    const body = { plim: Array(count).fill(watts), plimRange: { min: 0, max: 99999 } };
+    const plan = (type, report) => writePlan("plim", body, null, type, report);
+    assert.equal(plan("m02").list[0].command, "PLIMSET\t0\t" + watts);
+    assert.equal(plan("m01").list, undefined);
+    assert.equal(plan("m02", { count, max: watts - 1 }).list, undefined);
+    assert.equal(plan("m02", { count: count === 10 ? 5 : 10, max: 9999 }).list, undefined);
+    body.plim[0] = 600;
+    assert.equal(plan("m02").list[0].command, "PLIMSET\t1\t600");
+    body.plim[count - 1]++;
+    assert.equal(plan("m02").list, undefined);
+  }
+  for (const count of [2, 3]) assert.equal(writePlan("plim", { plim: Array(count).fill(800) }, null, "m02").list, undefined);
 });

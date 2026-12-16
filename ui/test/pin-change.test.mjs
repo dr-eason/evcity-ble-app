@@ -24,9 +24,7 @@ import { SETTINGS_GROUPS } from "../src/tabs.js";
 import { typeFromStatus } from "../src/devtype.js";
 import { mountShell, textOf } from "./helpers/mount-shell.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 const vue = read("APP/ui/src/App.vue");
 const pad = read("APP/ui/src/PinPad.vue");
 const template = vue.slice(0, vue.indexOf("<script setup>"));
@@ -59,7 +57,7 @@ test("超级密码默认值：广播名前 3 位，数字 d → 0d，字母 → 
   assert.equal(isDefaultSuperPin("EVC_1B3XYZ", "01020"), false);
 });
 
-test("推导和固件对拍：固件单测里每一个例子，App 算出来一样", () => {
+test("推导和固件对拍：固件单测里每一个例子，App 算出来一样", { skip: !hasRepoPath("AC06/tests/host/test_ble_super.c") }, () => {
   const c = read("AC06/tests/host/test_ble_super.c");
   const good = [...c.matchAll(/derives\("([^"]*)", "(\d{6})"\)/g)];
   assert.ok(good.length >= 10, "固件单测里的例子: " + good.length);
@@ -94,13 +92,15 @@ test("PINSET / SUPERGET / SUPERSET 的应答按整行认，应答里没有密码
     assert.equal(parsePinLine(other), null, String(other));
   }
   /* 固件里就是这几行。 */
-  const wb2 = read("AC06/app/src/wb2.c");
-  for (const line of ["ACK PINSET OK", "ACK PINSET FAIL", "ACK SUPER CUSTOM", "ACK SUPER DEFAULT", "ACK SUPERSET OK", "ACK SUPERSET FAIL"]) {
-    assert.ok(wb2.includes('"' + line + '"'), line);
-    assert.notEqual(parsePinLine(line), null, line);
-  }
-  for (const cmd of ['strncmp(text, "PINSET\\t", 7) == 0', 'strcmp(text, "SUPERGET") == 0', 'strncmp(text, "SUPERSET\\t", 9) == 0']) {
-    assert.ok(wb2.includes(cmd), "ble_is_command 里没有 " + cmd);
+  if (hasRepoPath("AC06/app/src/wb2.c")) {
+    const wb2 = read("AC06/app/src/wb2.c");
+    for (const line of ["ACK PINSET OK", "ACK PINSET FAIL", "ACK SUPER CUSTOM", "ACK SUPER DEFAULT", "ACK SUPERSET OK", "ACK SUPERSET FAIL"]) {
+      assert.ok(wb2.includes('"' + line + '"'), line);
+      assert.notEqual(parsePinLine(line), null, line);
+    }
+    for (const cmd of ['strncmp(text, "PINSET\\t", 7) == 0', 'strcmp(text, "SUPERGET") == 0', 'strncmp(text, "SUPERSET\\t", 9) == 0']) {
+      assert.ok(wb2.includes(cmd), "ble_is_command 里没有 " + cmd);
+    }
   }
   /* 鉴权应答还是 auth.js 认；改密码不悄悄补发，新密码不留在补发清单里。 */
   assert.deepEqual(parseAuthLine("ACK PINSET AUTH"), { kind: "need", cmd: "PINSET" });
@@ -360,7 +360,7 @@ test("M01 的密码页也用 AC06 的键盘（复用 ../PinPad.vue、../pin-pad.
   /* 复用，不复制：从上一级引入，m01 目录里没有自己的键盘。 */
   assert.match(m01, /import PinPad from "\.\.\/PinPad\.vue";/);
   assert.match(m01, /import \{ keyFromEvent, pinEdit \} from "\.\.\/pin-pad\.js";/);
-  assert.ok(!existsSync(resolve(root, "APP/ui/src/m01/PinPad.vue")) && !existsSync(resolve(root, "APP/ui/src/m01/pin-pad.js")));
+  assert.ok(!hasRepoPath("APP/ui/src/m01/PinPad.vue") && !hasRepoPath("APP/ui/src/m01/pin-pad.js"));
   assert.match(gate, /<PinPad :value="gateInput" :clear-label="t\('清空'\)" :back-label="t\('退格'\)"\s+:cells-label="t\('已输入 \{n\} 位，共 6 位', \{ n: gateInput\.length \}\)" @key="gatePadKey" \/>/);
   /* 没有密码输入框（系统键盘不弹），只剩「保存密码」的 checkbox。 */
   assert.deepEqual([...gate.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]), ['<input v-model="gateSave" type="checkbox">']);

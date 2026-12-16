@@ -18,6 +18,7 @@ import {
 } from "../src/charge-toggle-guard.js";
 import { GB_WAIT_MS, newStopGuard, stopTap, stopView } from "../src/gbstop.js";
 
+import { hasRepoPath, readRepoText } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path) => readFileSync(resolve(here, "..", path), "utf8");
 const T0 = 1700000000000;
@@ -205,8 +206,10 @@ test("App.vue（汽车充电桩）：启动、停止按钮都接了，处理函�
   /* 置灰用的是 App 已有的 button:disabled 样式。 */
   assert.match(vue, /button:disabled, input:disabled \{ opacity: 0\.45; \}/);
   /* 固件的应答就是这一行。 */
-  const wb2 = readFileSync(resolve(here, "../../../AC06/app/src/wb2.c"), "utf8");
-  assert.ok(wb2.includes('ble_queue("ACK START REJECTED");'));
+  if (hasRepoPath("AC06/app/src/wb2.c")) {
+    const wb2 = readRepoText("AC06/app/src/wb2.c");
+    assert.ok(wb2.includes('ble_queue("ACK START REJECTED");'));
+  }
 });
 
 test("M01App.vue（摩托车充电桩）：格子、详情页、全部停止都接了，每一路各算各的", () => {

@@ -3,7 +3,7 @@
  * 格式见 文档/04-协议/M01蓝牙协议.md，和固件 app/src/wb2.c 的 fill_sys()、fill_ports()、
  * ble_handle_command() 一致。这几行都以 "ACK " 开头，字段之间是制表符：
  *   ACK SYS\t<固件版本>\t<端口数>\t<母线 V 或 ->\t<板温 ℃ 或 ->\t<市电 0|1>\t<WiFi dBm 或 ->
- *          \t<WiFi 状态>\t<OCPP 状态>\t<桩时间或 ->\t<热点名或 ->
+ *          \t<WiFi 状态>\t<OCPP 状态>\t<桩时间或 ->\t<热点名或 ->[\t<能力位>[\t<M01 或 M02>]]
  *   ACK PORTS\t<端口数>\t<s>,<W>,<Wh>,<秒>;…（按端口 1..N）
  *   ACK PORTX\t<端口数>\t<电流 0.01 A>,<离线刷卡余额 分 或 ->;…（按端口 1..N）
  *   ACK PORT\t<端口>\t<s>\t<V>\t<A>\t<W>\t<本单 Wh>\t<本单秒>\t<累计 Wh>\t<上限 W>
@@ -25,6 +25,8 @@
  *   FLT <NONE 或 名字+名字…>
  * 以后固件可能在行尾加字段：按序号取，多出来的不看。
  * 这里的中文都是翻译的键（i18n.js / packs-m01.js）。 */
+
+import { sysModel, TYPE_M02 } from "../devtype.js";
 
 export const PORT_COUNT = 10;
 export const PORT_MAX = 16;             /* 一行里最多认这么多路，防着坏数据 */
@@ -201,6 +203,7 @@ export function parseSys(line) {
     ssid: part.length > 10 ? word(part[10]) : "",
     /* 1.3.4 起：固件自己报的能力位（十六进制），老固件没有这个字段。怎么用见 fw-compat.js。 */
     caps: part.length > 11 ? part[11].trim() : "",
+    model: sysModel(part).toUpperCase(),
   };
 }
 
@@ -391,6 +394,11 @@ export function parsePaySet(line) {
 }
 
 export const PARALLEL_MODES = [1, 2, 3, 5];
+/* M02 的分相只允许独立输出、相邻两路并充。模式是每组路数。 */
+const M02_PARALLEL_MODES = [1, 2];
+export function parallelModesFor(type) {
+  return type === TYPE_M02 ? M02_PARALLEL_MODES : PARALLEL_MODES;
+}
 /* 并充模式 → 整机有几路。 */
 export function parallelPorts(mode) {
   return PARALLEL_MODES.indexOf(mode) >= 0 ? Math.floor(10 / mode) : 10;
@@ -440,6 +448,40 @@ export function parsePlim(line) {
     limits.push(w);
   }
   return { count, min, max, limits };
+}
+
+/* 单路指物理口。并充后的虚拟口按组内物理口数折算，出厂默认等于机型上限。 */
+export const PLIM_PORT_MAX_W = 800;
+export const PLIM_DEFAULT_W = PLIM_PORT_MAX_W;
+export const PLIM_M02_PORT_MAX_W = 1500;
+
+export function plimCountAllowed(count, type) {
+  return parallelModesFor(type).some((mode) => parallelPorts(mode) === count);
+}
+
+/* 端口数 → 每组几个物理口。没有有效端口数时只显示物理单路的范围。 */
+export function plimGroupSize(count, type) {
+  const mode = parallelModesFor(type).find((m) => parallelPorts(m) === count);
+  return mode || 1;
+}
+
+/* 固件可以收紧范围，但旧固件报得更高也不能抬高本机上限。 */
+export function plimRange(got, type) {
+  const size = plimGroupSize(got && got.count, type);
+  const cap = (type === TYPE_M02 ? PLIM_M02_PORT_MAX_W : PLIM_PORT_MAX_W) * size;
+  const max = got && Number.isInteger(got.max) ? Math.min(got.max, cap) : cap;
+  const min = got && Number.isInteger(got.min) ? Math.max(got.min, 50 * size) : 50 * size;
+  /* 列表、单路与批量输入框的默认提示也不能超出本次可设范围。 */
+  return { min, max, def: max };
+}
+
+/* 命令可能在排队或等自动补发。发送前按当前机型、最新 ACK PLIM 重查一次。 */
+export function plimWriteAllowed(command, got, type) {
+  if (!got || !plimCountAllowed(got.count, type)) return false;
+  const match = /^PLIMSET\t(\d+)\t(\d+)$/.exec(command);
+  if (!match || Number(match[1]) > got.count) return false;
+  const range = plimRange(got, type);
+  return plimValue(match[2], range.min, range.max) !== null;
 }
 
 /* 输入框里的字能不能当功率上限发。能发返回整数，不能返回 null。 */

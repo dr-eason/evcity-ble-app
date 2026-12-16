@@ -19,6 +19,7 @@ import { h5Packs } from "./packs-h5.js";
 import { wifiIpPacks } from "./packs-wifiip.js";
 import { ocppModePacks } from "./packs-ocpp.js";
 import { iotPacks } from "./packs-iot.js";
+import { skinPacks } from "./packs-skin.js";
 
 const en = {
   "返回": "Back",
@@ -889,18 +890,21 @@ Object.keys(h5Packs).forEach((lang) => {
 Object.keys(wifiIpPacks).forEach((lang) => {
   if (!packs[lang]) return;
   Object.keys(wifiIpPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = wifiIpPacks[lang][key]; });
-
+});
 /* OCPP 默认系统 / 自定义平台（3.05，ocpp-mode.js；AC06 和 M01 的 OCPP 页都用）：packs-ocpp.js。表里已经有的句子不覆盖。 */
 Object.keys(ocppModePacks).forEach((lang) => {
   if (!packs[lang]) return;
   Object.keys(ocppModePacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = ocppModePacks[lang][key]; });
-
+});
 /* 联网充电桩（AC-69，iot.js、IotPile.vue、扫描页）：packs-iot.js。表里已经有的句子不覆盖。 */
 Object.keys(iotPacks).forEach((lang) => {
   if (!packs[lang]) return;
   Object.keys(iotPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = iotPacks[lang][key]; });
 });
-});
+/* 界面皮肤（skin.js、SkinPicker.vue）：packs-skin.js。 */
+Object.keys(skinPacks).forEach((lang) => {
+  if (!packs[lang]) return;
+  Object.keys(skinPacks[lang]).forEach((key) => { if (!packs[lang][key]) packs[lang][key] = skinPacks[lang][key]; });
 });
 
 export function translate(lang, text, vars) {

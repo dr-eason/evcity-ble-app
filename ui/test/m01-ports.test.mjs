@@ -11,10 +11,11 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  PARALLEL_MODES, fmtMoney, parCommand, parallelLabel, parallelPorts, parsePar, parseParSet, parsePay, parsePaySet,
+  PARALLEL_MODES, parallelModesFor, fmtMoney, parCommand, parallelLabel, parallelPorts, parsePar, parseParSet, parsePay, parsePaySet,
   parsePortsX, payCommand, payModelLabel,
   FAULT_NAMES, ORDER_KEEP, ORDER_MAX, PORT_COUNT, PORTSEL_SECONDS, STATUS_LETTERS, faultLabel, faultName, fmtDuration,
   fmtIsoClock, fmtKwh, fmtUnix, fmtWatts, orderCollector, orderPayRows, orderReasonLabel, ordersCommand, parseFlt, parseOrder, parseOrderSum, parsePlim,
+  PLIM_DEFAULT_W, PLIM_PORT_MAX_W, PLIM_M02_PORT_MAX_W, plimGroupSize, plimRange, plimWriteAllowed,
   parsePort, parsePortAck, parsePorts, parseSys, pickSsid, plimCommand, plimValue, portAckText, portBusy,
   portStatus, portsSummary, sameSsid, selectLeft, startLabel, stopLabel,
 } from "../src/m01/ports.js";
@@ -23,9 +24,9 @@ import { FRAME_HEADS, KNOWN_EXACT, KNOWN_PREFIXES, phoneKeeps, splitFrames } fro
 /* M01 仓库里的固件头文件和协议文档，拷了一份在 test/fixtures/m01/（见那里的 README.md）。 */
 const fixture = (name) => readFileSync(new URL("./fixtures/m01/" + name, import.meta.url), "utf8");
 
+import { readRepoText } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(repo, path), "utf8");
+const read = (path) => readRepoText(path);
 const T = (text) => text.replace(/⇥/g, "\t");
 const doc = fixture("M01蓝牙协议.md");
 
@@ -41,8 +42,10 @@ const PORTX_1 = T("ACK PORTX⇥10⇥0,-;0,-;200,-;2,490;0,-;0,-;0,-;0,-;0,-;0,-"
 const PAY_1 = T("ACK PAY⇥3⇥2⇥25⇥1⇥100⇥120⇥A0A1A2A3A4A5A6A7A8A9AAABACADAEAF⇥10⇥3600");
 const PAY_2 = T("ACK PAY⇥0⇥1⇥10⇥1⇥100⇥300⇥-⇥10⇥3600");
 const PAR_1 = T("ACK PAR⇥2⇥5⇥2");
-const PLIM_1 = T("ACK PLIM⇥10⇥50⇥2000⇥800,800,800,800,800,800,800,800,800,800");
-const PLIM_2 = T("ACK PLIM⇥10⇥50⇥2000⇥800,1200,800,800,800,800,800,800,800,800");
+const PLIM_1 = T("ACK PLIM⇥10⇥50⇥800⇥800,800,800,800,800,800,800,800,800,800");
+const PLIM_2 = T("ACK PLIM⇥10⇥50⇥800⇥800,600,800,800,800,800,800,800,800,800");
+/* 3.07.03 以前的固件：最大 2000，存着的值可以超过 800。 */
+const PLIM_OLD = T("ACK PLIM⇥10⇥50⇥2000⇥800,1200,800,800,800,800,800,800,800,800");
 const ORD_0 = T("ACK ORD⇥0⇥2⇥1795000061⇥0⇥8⇥460⇥NONE⇥4294967295⇥BLE⇥-⇥L3⇥0⇥0⇥0⇥0");
 const ORD_1 = T("ACK ORD⇥1⇥9⇥1795000040⇥1795000048⇥14⇥950⇥OVERPOWER⇥8⇥APP⇥00A1B2C3⇥1001⇥0⇥0⇥0⇥0");
 const ORD_2 = T("ACK ORD⇥2⇥4⇥1795000012⇥1795000032⇥40⇥460⇥BLE⇥20⇥BLE⇥-⇥L1⇥0⇥0⇥0⇥0");
@@ -115,17 +118,23 @@ test("手机蓝牙层的行首表：M01 没有的行首都去掉了，协议文�
 test("ACK SYS：整桩", () => {
   assert.deepEqual(parseSys(SYS_1), {
     fw: "1.0.0", ports: 10, busV: 230.4, tempC: 31, mains: true, rssi: -62, wifi: "UP", ocpp: "ON",
-    clock: "2027-01-15T08:00:00Z", ssid: "bench", caps: "",
+    clock: "2027-01-15T08:00:00Z", ssid: "bench", caps: "", model: "",
   });
   assert.deepEqual(parseSys(SYS_2), {
     fw: "1.0.0", ports: 10, busV: null, tempC: null, mains: false, rssi: null, wifi: "DOWN", ocpp: "OFF",
-    clock: "", ssid: "", caps: "",
+    clock: "", ssid: "", caps: "", model: "",
   });
-  /* 板温可以是负数。第 11 个字段（1.3.4 起）是能力位，原样交给 fw-compat.js 认；再往后的不看。 */
+  /* 板温可以是负数。第 11 个字段（1.3.4 起）是能力位，原样交给 fw-compat.js 认；第 12 个字段是机型。 */
   const cold = parseSys(T("ACK SYS⇥1.2.3⇥10⇥229.9⇥-12⇥1⇥-80⇥JOINING⇥BUSY⇥-⇥my_wifi⇥extra⇥1"));
   assert.equal(cold.tempC, -12);
   assert.equal(cold.fw, "1.2.3");
   assert.equal(cold.ssid, "my_wifi");
+  assert.equal(cold.model, "");
+  for (const model of ["M01", "M02"]) {
+    const got = parseSys(T("ACK SYS⇥1.3.4⇥10⇥229.9⇥-12⇥1⇥-80⇥JOINING⇥BUSY⇥-⇥my_wifi⇥1FFF⇥" + model));
+    assert.equal(got.model, model);
+    assert.equal(got.caps, "1FFF");
+  }
   assert.equal(cold.wifi, "JOINING");
   assert.equal(cold.caps, "extra");
   assert.equal(parseSys(T("ACK SYS⇥1.3.4⇥10⇥229.9⇥-12⇥1⇥-80⇥JOINING⇥BUSY⇥-⇥my_wifi⇥1FFF")).caps, "1FFF");
@@ -288,6 +297,8 @@ test("ACK PAR / PARSET：并充模式和端口数", () => {
     assert.equal(parsePar(bad), null, String(bad));
   }
   assert.deepEqual(PARALLEL_MODES, [1, 2, 3, 5]);
+  assert.deepEqual(parallelModesFor("m02").map(parallelPorts), [10, 5]);
+  assert.deepEqual(parallelModesFor("m01").map(parallelPorts), [10, 5, 3, 2]);
   assert.deepEqual(PARALLEL_MODES.map(parallelPorts), [10, 5, 3, 2]);
   assert.equal(parallelPorts(4), 10);
   assert.deepEqual(PARALLEL_MODES.map(parallelLabel),
@@ -342,8 +353,10 @@ test("起停、选枪、功率上限的应答和结果码", () => {
 });
 
 test("ACK PLIM：功率上限和可设范围", () => {
-  assert.deepEqual(parsePlim(PLIM_1), { count: 10, min: 50, max: 2000, limits: Array(10).fill(800) });
-  assert.equal(parsePlim(PLIM_2).limits[1], 1200);
+  assert.deepEqual(parsePlim(PLIM_1), { count: 10, min: 50, max: 800, limits: Array(10).fill(800) });
+  assert.equal(parsePlim(PLIM_2).limits[1], 600);
+  /* 解析照桩报的原样给；App 里允许设的范围另由 plimRange() 封顶。 */
+  assert.deepEqual(parsePlim(PLIM_OLD), { count: 10, min: 50, max: 2000, limits: [800, 1200, 800, 800, 800, 800, 800, 800, 800, 800] });
   for (const bad of [T("ACK PLIM⇥10⇥50⇥2000⇥800,800"), T("ACK PLIM⇥10⇥2000⇥50⇥" + Array(10).fill(800).join(",")),
     T("ACK PLIM⇥10⇥50⇥2000⇥800,x,800,800,800,800,800,800,800,800"), T("ACK PLIMSET⇥2⇥OK"), "ACK PLIM", null]) {
     assert.equal(parsePlim(bad), null, String(bad));
@@ -358,6 +371,53 @@ test("ACK PLIM：功率上限和可设范围", () => {
   assert.equal(plimValue("2500", 50, 3000), 2500);
   assert.equal(plimCommand(2, 1200), "PLIMSET\t2\t1200");
   assert.equal(plimCommand(0, 600), "PLIMSET\t0\t600");
+});
+
+test("功率上限：单路最大 800 W、默认 800 W，App 里的可设范围按它封顶", () => {
+  assert.equal(PLIM_PORT_MAX_W, 800);
+  assert.equal(PLIM_DEFAULT_W, 800);
+  /* 和固件的 M01_POWER_LIMIT_MAX_W / _DEFAULT_W 对得上（fixtures/m01/app_config.h 是 M01 原件的拷贝）。 */
+  const cfg = fixture("app_config.h");
+  const num = (name) => Number((new RegExp("#define\\s+" + name + "\\s+(\\d+)u").exec(cfg) || [])[1]);
+  assert.equal(num("M01_POWER_LIMIT_MAX_W"), PLIM_PORT_MAX_W);
+  assert.equal(num("M02_POWER_LIMIT_MAX_W"), PLIM_M02_PORT_MAX_W);
+  assert.equal(num("M02_POWER_LIMIT_DEFAULT_W"), PLIM_M02_PORT_MAX_W);
+  assert.equal(num("M01_POWER_LIMIT_DEFAULT_W"), PLIM_DEFAULT_W);
+  assert.equal(num("M01_POWER_LIMIT_MIN_W"), 50);
+  /* 端口数 → 每组几个物理口。 */
+  assert.deepEqual([10, 5, 3, 2, 7, undefined].map(plimGroupSize), [1, 2, 3, 5, 1, 1]);
+  /* 新固件报 50–800：照用。 */
+  assert.deepEqual(plimRange(parsePlim(PLIM_1)), { min: 50, max: 800, def: 800 });
+  /* 老固件报 50–2000：App 里最多也只让设 800。 */
+  assert.deepEqual(plimRange(parsePlim(PLIM_OLD)), { min: 50, max: 800, def: 800 });
+  /* 并充：800 × 每组路数，默认也一样乘。 */
+  assert.deepEqual(plimRange(parsePlim(T("ACK PLIM⇥5⇥100⇥1600⇥1600,1600,1600,1600,1600"))), { min: 100, max: 1600, def: 1600 });
+  assert.deepEqual(plimRange(parsePlim(T("ACK PLIM⇥5⇥100⇥4000⇥1600,1600,1600,1600,1600"))), { min: 100, max: 1600, def: 1600 });
+  assert.deepEqual(plimRange(parsePlim(T("ACK PLIM⇥3⇥150⇥6000⇥2400,2400,2400"))), { min: 150, max: 2400, def: 2400 });
+  assert.deepEqual(plimRange(parsePlim(T("ACK PLIM⇥2⇥250⇥10000⇥4000,4000"))), { min: 250, max: 4000, def: 4000 });
+  /* 桩报的最大值比 800 小：按桩的。 */
+  assert.deepEqual(plimRange({ count: 10, min: 50, max: 600, limits: [] }), { min: 50, max: 600, def: 600 });
+  /* 还没读到：默认 50–800。 */
+  assert.deepEqual(plimRange(null), { min: 50, max: 800, def: 800 });
+  /* 输入框：800 可以发，801、1200、2000 不行（老固件也一样）。 */
+  const r = plimRange(parsePlim(PLIM_OLD));
+  assert.equal(plimValue("800", r.min, r.max), 800);
+  assert.equal(plimValue("50", r.min, r.max), 50);
+  for (const bad of ["801", "1200", "2000", "49"]) assert.equal(plimValue(bad, r.min, r.max), null, bad);
+  /* 界面：读到 ACK PLIM 后用 plimRange()，没读到时最大值是 800，两处页面上写出厂默认值。 */
+  const vue = read("APP/ui/src/m01/M01App.vue");
+  assert.match(vue, /const plimMax = computed\(\(\) => plimBounds\.value\.max\)/);
+  assert.match(vue, /plimRange\(plimReport\.value, props\.deviceType\)/);
+  assert.ok(!/plimMax = ref\(2000\)/.test(vue));
+  assert.equal((vue.match(/t\('出厂默认 \{def\} W。', \{ def: plimDef \}\)/g) || []).length, 2);
+  for (const item of languages) {
+    if (item.id === "zh") continue;
+    assert.ok(hasKey(item.id, "出厂默认 {def} W。"), item.id);
+    for (const def of [800, 1500, 3000]) {
+      assert.ok(translate(item.id, "出厂默认 {def} W。", { def }).includes(String(def)), item.id);
+    }
+  }
+  assert.equal(translate("en", "出厂默认 {def} W。", { def: 1600 }), "Factory default: 1600 W.");
 });
 
 test("ACK ORD：订单", () => {
@@ -603,4 +663,25 @@ test("ports.js 里给界面用的说明，12 种语言的表里都有", () => {
       if (item.id !== "zh") assert.ok(hasKey(item.id, key), item.id + " 的表里没有: " + key);
     }
   }
+});
+
+test("M02 单路 1500 W、两路并充 3000 W，当前机型和桩报量程都必须满足", () => {
+  assert.equal(PLIM_M02_PORT_MAX_W, 1500);
+  assert.deepEqual(plimRange(null, "m02"), { min: 50, max: 1500, def: 1500 });
+  assert.deepEqual(plimRange({ count: 10, max: 1250 }, "m02"), { min: 50, max: 1250, def: 1250 });
+  for (const [count, size] of [[10, 1], [5, 2]]) {
+    const got = { count, min: 50 * size, max: 9999 };
+    assert.deepEqual(plimRange(got, "m02"), { min: 50 * size, max: 1500 * size, def: 1500 * size });
+    for (const port of [0, 1, count]) {
+      const command = plimCommand(port, 1500 * size);
+      assert.equal(plimWriteAllowed(command, got, "m02"), true);
+      assert.equal(plimWriteAllowed(command, got, "m01"), false);
+      assert.equal(plimWriteAllowed(command, null, "m02"), false);
+      assert.equal(plimWriteAllowed(command, { ...got, max: 1499 * size }, "m02"), false);
+      assert.equal(plimWriteAllowed(plimCommand(port, 1500 * size + 1), got, "m02"), false);
+      assert.equal(plimWriteAllowed(plimCommand(port, 800 * size), got, "m01"), true);
+    }
+    assert.equal(plimWriteAllowed(plimCommand(count + 1, 800), got, "m02"), false);
+  }
+  for (const count of [2, 3, 9]) assert.equal(plimWriteAllowed(plimCommand(0, 800), { count }, "m02"), false);
 });

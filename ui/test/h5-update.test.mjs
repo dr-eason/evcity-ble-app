@@ -468,10 +468,16 @@ test("iOS：编译期开关、沙盒里的界面只放行 h5/current/index.html�
   assert.match(plist, /<key>EVCH5HotUpdate<\/key>\s*<string>\$\(EVC_H5_HOT_UPDATE\)<\/string>/);
   const delegate = read(resolve(IOS, "App/Sources/AppDelegate.swift"));
   assert.match(delegate, /static var h5HotUpdate: Bool \{\s*let value = Bundle\.main\.object\(forInfoDictionaryKey: "EVCH5HotUpdate"\)/);
-  /* ATS：放开的仍然只有 ftp.evcity.cc 这一个。 */
-  const ats = plist.slice(plist.indexOf("<key>NSAppTransportSecurity</key>"), plist.indexOf("<key>NSBluetoothAlwaysUsageDescription</key>"));
+  /* ATS：只放开文件站 ftp.evcity.cc 和联网桩接口 ocpp.evcity.cc，没有全局任意明文。 */
+  const atsEnd = plist.indexOf("<key>NSCameraUsageDescription</key>") >= 0
+    ? plist.indexOf("<key>NSCameraUsageDescription</key>")
+    : plist.indexOf("<key>NSBluetoothAlwaysUsageDescription</key>");
+  const ats = plist.slice(plist.indexOf("<key>NSAppTransportSecurity</key>"), atsEnd);
   assert.equal(ats.replace(/\s+/g, ""),
-    "<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict><key>ftp.evcity.cc</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict></dict>");
+    "<key>NSAppTransportSecurity</key><dict><key>NSExceptionDomains</key><dict>" +
+    "<key>ftp.evcity.cc</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>" +
+    "<key>ocpp.evcity.cc</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict>" +
+    "</dict></dict>");
   /* 控制器：开关关着（或 Mock）时没有 H5Updater；不看 h5/、不写 __evcInit.h5、h5* 调用不理。 */
   const vc = read(resolve(IOS, "App/Sources/MainViewController.swift"));
   assert.match(vc, /private func makeH5\(\) -> H5Updater\? \{\s*if !AppMode\.h5HotUpdate \|\| mock \{\s*return nil\s*\}/);

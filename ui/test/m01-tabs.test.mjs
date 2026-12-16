@@ -60,7 +60,7 @@ test("本地存储：密码、一键配置用 m01- 的键；语言用外壳的 a
     assert.ok(/gateKey\(|PROFILE_KEY/.test(m[1]), m[1]);
   }
   assert.match(shell, /localStorage\.setItem\("ac06-lang", id\)/);
-  assert.match(shell, /<M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" @exit="onM01Exit" @set-lang="storeLang" \/>/);
+  assert.match(shell, /<M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" :device-type="motorType" @exit="onM01Exit" @set-lang="storeLang" \/>/);
 });
 
 test("AC06 样式：同一套类名（卡片、分组、按钮、标签栏），M01 独有的样式挂在 .m01app 下", () => {

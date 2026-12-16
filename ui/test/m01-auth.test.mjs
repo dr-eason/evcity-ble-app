@@ -19,9 +19,7 @@ import { authPacks } from "../src/m01/packs-auth.js";
 /* M01 仓库里的固件头文件和协议文档，拷了一份在 test/fixtures/m01/（见那里的 README.md）。 */
 const fixture = (name) => readFileSync(new URL("./fixtures/m01/" + name, import.meta.url), "utf8");
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read } from "./helpers/repo-paths.mjs";
 
 /* ---------------------------------------------------------------- 应答的格式 */
 
@@ -72,7 +70,8 @@ test("命令名、补发清单", () => {
   assert.ok(resendable("IMAXSET\t16") && resendable("SCHEDGET") && resendable("CFGSET\t1\t2"));
   /* 不补发的：AUTH、心跳、固件数据、带时刻的授时。 */
   for (const text of ["AUTH\t123456", "HB", "HB\t1795000000\t480", "OTADATA\t1\t0\tAA",
-    "OTAPREP", "OTAEND", "TIMESET\t1795000000\t480", ""]) assert.equal(resendable(text), false, text);
+    "OTAPREP", "OTAEND", "PQRSET\t5\t1\t41", "PQRSAVE\t5", "PQRGET\t10\t2", "PQRLOOK\t10\t41",
+    "TIMESET\t1795000000\t480", ""]) assert.equal(resendable(text), false, text);
   assert.ok(isOtaCommand("OTADATA") && isOtaCommand("OTAPREP") && !isOtaCommand("IMAXSET"));
 
   let list = [];
@@ -451,8 +450,8 @@ test("App.vue：鉴权应答最先处理，不再按子串认密码不对", () =
   /* applyLine 的第一句。排在 otaWait、parseTimeAck、parseLteAck 这些前面。 */
   assert.match(script, /function applyLine\(line\) \{\n  if \(applyAuthLine\(line\)\) return;/);
   assert.ok(!/line\.indexOf\("AUTH"\)/.test(script) && !/name === "AUTH"/.test(script));
-  /* 核对密码的命令是从队列发的：AUTH 自己的应答交给队列，"ACK <命令名> AUTH" 不交。 */
-  assert.match(script, /if \(reply\.kind !== "need"\) queue\.feed\(line\);/);
+  /* AUTH 自己的应答和取消的二维码事务交给队列，其他被拒命令仍在队列等重发。 */
+  assert.match(script, /if \(reply\.kind !== "need" \|\| reply\.cmd\.startsWith\("PQR"\)\) queue\.feed\(line\);/);
   /* 悄悄重发的 AUTH 不排队。 */
   assert.match(script, /send\("AUTH\\t" \+ step\.pass\);/);
   assert.match(script, /const reply = parseAuthLine\(line\);/);

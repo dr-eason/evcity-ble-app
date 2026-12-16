@@ -47,14 +47,16 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
     private var h5Waiting = false
     /// 现在这个 WKWebView 被允许读的目录（包里的 Web/ 或 h5/current/）。换了目录就重建 WKWebView。
     private var readRoot: URL?
+    private var lightStatusBar = false
+    private var barColor = UIColor(red: 9.0 / 255.0, green: 11.0 / 255.0, blue: 16.0 / 255.0, alpha: 1.0)
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        return .lightContent
+        return lightStatusBar ? .darkContent : .lightContent
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = barColor
         gate = (UserDefaults.standard.dictionary(forKey: Self.gateKey) as? [String: String]) ?? [:]
 
         installWeb()
@@ -98,8 +100,8 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
         web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.isOpaque = false
-        web.backgroundColor = .black
-        web.scrollView.backgroundColor = .black
+        web.backgroundColor = barColor
+        web.scrollView.backgroundColor = barColor
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.allowsBackForwardNavigationGestures = false
@@ -348,6 +350,17 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
             exportFile(name: name, text: text)
         case .setProfile(let which):
             link?.setProfile(which)
+        case .setSystemBar(let rgb, let lightBar):
+            let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
+            let g = CGFloat((rgb >> 8) & 0xFF) / 255.0
+            let b = CGFloat(rgb & 0xFF) / 255.0
+            let color = UIColor(red: r, green: g, blue: b, alpha: 1.0)
+            barColor = color
+            lightStatusBar = lightBar
+            view.backgroundColor = color
+            web?.backgroundColor = color
+            web?.scrollView.backgroundColor = color
+            setNeedsStatusBarAppearanceUpdate()
         case .cloudGet(let id, let url, let kind):
             cloud.get(id: id, url: url, kind: kind)
         case .iotPost(let id, let url, let json):

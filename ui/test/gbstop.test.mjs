@@ -19,9 +19,7 @@ import { GB_STOP_KEYS, gbStopPacks } from "../src/packs-gbstop.js";
 import { parseAuthLine, resendable } from "../src/auth.js";
 import { SETTINGS_GROUPS } from "../src/tabs.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 
 /* 假桩：只管这两条命令。opts.silent 旧固件不回；opts.gone 连接没了；opts.dropSet 回 OK 但没存；
  * opts.failSet 回 FAIL。 */
@@ -48,7 +46,7 @@ function makePile(opts = {}) {
   return pile;
 }
 
-test("固件认这两条命令，应答、LIVE 字段、OCPP 键和这里解析的一样", () => {
+test("固件认这两条命令，应答、LIVE 字段、OCPP 键和这里解析的一样", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const wb2 = read("AC06/app/src/wb2.c");
   assert.match(wb2, /strcmp\(text, "GBSTOPGET"\) == 0 \|\| strncmp\(text, "GBSTOPSET\\t", 10\) == 0/);
   for (const reply of ["ACK GBSTOPGET 1", "ACK GBSTOPGET 0", "ACK GBSTOPSET OK", "ACK GBSTOPSET FAIL"]) {

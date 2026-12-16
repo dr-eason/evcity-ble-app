@@ -13,7 +13,7 @@ export const MERGE_ROWS = [
   ["摩托车充电桩",
     "Motorcycle charger", "Borne moto", "バイク用充電器", "Motorrad-Ladegerät", "Cargador de moto", "Carregador de moto",
     "Станция для мотоциклов", "मोटरसाइकिल चार्जर", "شاحن دراجات نارية", "মোটরসাইকেল চার্জার", "Pengisi daya motor", "موٹر سائیکل چارجر"],
-  /* M01 模块自己的页面上（连接中、密码页、设置里的 App 版本）还带型号，扫描页的卡片不带。 */
+  /* 扫描和连接页都显示具体机型。 */
   ["摩托车充电桩 M01",
     "Motorcycle charger M01", "Borne moto M01", "バイク用充電器 M01", "Motorrad-Ladegerät M01", "Cargador de moto M01", "Carregador de moto M01",
     "Станция для мотоциклов M01", "मोटरसाइकिल चार्जर M01", "شاحن دراجات نارية M01", "মোটরসাইকেল চার্জার M01", "Pengisi daya motor M01", "موٹر سائیکل چارجر M01"],
@@ -91,7 +91,39 @@ export const MERGE_ROWS = [
   ["第 {n} 份配置不是 M01 充电桩的",
     "Setup {n} is not for an M01 charger", "La configuration {n} n'est pas pour une borne M01", "設定 {n} は M01 充電器用ではありません", "Konfiguration {n} ist nicht für ein M01-Ladegerät", "La configuración {n} no es de un cargador M01", "A configuração {n} não é de um carregador M01",
     "Настройка {n} не для станции M01", "सेटिंग {n} M01 चार्जर की नहीं है", "الإعداد {n} ليس لشاحن M01", "সেটিং {n} M01 চার্জারের নয়", "Pengaturan {n} bukan untuk pengisi daya M01", "سیٹنگ {n} M01 چارجر کی نہیں ہے"],
+  ["请选择带 M02 兼容标记的固件",
+    "Choose firmware marked as compatible with M02", "Choisissez un micrologiciel marqué compatible M02", "M02 互換マーク付きのファームウェアを選択してください", "Firmware mit M02-Kompatibilitätskennung auswählen",
+    "Elige firmware con la marca de compatibilidad M02", "Escolha firmware com a marca de compatibilidade M02", "Выберите прошивку с меткой совместимости M02",
+    "M02 संगतता चिह्न वाला फ़र्मवेयर चुनें", "اختر برنامجًا ثابتًا يحمل علامة التوافق مع M02", "M02 সামঞ্জস্য চিহ্নযুক্ত ফার্মওয়্যার নির্বাচন করুন", "Pilih firmware bertanda kompatibel dengan M02", "M02 مطابقت کے نشان والا فرم ویئر منتخب کریں"],
+  ["固件与屏幕类型不匹配，或无法确认屏幕类型",
+    "Display mismatch or unknown display type", "Type d’écran incompatible ou inconnu", "画面の種類が一致しないか不明です", "Displaytyp unbekannt oder nicht kompatibel",
+    "Tipo de pantalla incompatible o desconocido", "Tipo de tela incompatível ou desconhecido", "Тип экрана не совпадает или неизвестен",
+    "डिस्प्ले का प्रकार मेल नहीं खाता या अज्ञात है", "نوع الشاشة غير متوافق أو غير معروف", "ডিসপ্লের ধরন মেলেনি বা অজানা", "Tipe layar tidak sesuai atau tidak diketahui", "ڈسپلے کی قسم مختلف یا نامعلوم ہے"],
+  ["我确认这台桩接的是迪文屏",
+    "I confirm this charger has a DWIN display", "Je confirme que la borne utilise un écran DWIN", "DWIN 画面の接続を確認しました", "Diese Ladestation hat ein DWIN-Display",
+    "Confirmo que este cargador tiene pantalla DWIN", "Confirmo que este carregador usa tela DWIN", "Подтверждаю подключение экрана DWIN",
+    "मैं पुष्टि करता हूँ कि इस चार्जर में DWIN डिस्प्ले है", "أؤكد أن هذا الشاحن متصل بشاشة DWIN", "আমি নিশ্চিত করেছি যে চার্জারে DWIN ডিসপ্লে আছে", "Saya memastikan pengisi daya ini memakai layar DWIN", "میں تصدیق کرتا ہوں کہ اس چارجر میں DWIN ڈسپلے ہے"],
+  ["固件缺少有效的 M02 兼容标记，请选择支持 M02 的固件",
+    "The firmware has no valid M02 compatibility marker. Choose firmware that supports M02", "Le marqueur de compatibilité M02 manque ou est invalide. Choisissez un micrologiciel compatible M02",
+    "有効な M02 互換マークがありません。M02 対応のファームウェアを選択してください", "Eine gültige M02-Kennung fehlt. Bitte M02-kompatible Firmware wählen",
+    "Falta una marca válida de compatibilidad M02. Elige firmware para M02", "Falta a marca válida de compatibilidade M02. Escolha firmware para M02",
+    "Нет действительной метки совместимости M02. Выберите прошивку с поддержкой M02", "मान्य M02 संगतता चिह्न नहीं है। M02 समर्थित फ़र्मवेयर चुनें",
+    "علامة التوافق مع M02 مفقودة أو غير صالحة. اختر برنامجًا ثابتًا يدعم M02", "বৈধ M02 সামঞ্জস্য চিহ্ন নেই। M02 সমর্থন করে এমন ফার্মওয়্যার নির্বাচন করুন",
+    "Penanda kompatibilitas M02 tidak ada atau tidak valid. Pilih firmware yang mendukung M02", "درست M02 مطابقت کا نشان موجود نہیں۔ M02 کے لیے موزوں فرم ویئر منتخب کریں"],
+  ["M02 只支持 10 路独立或两路并充为 5 路",
+    "M02 supports only 10 independent ports or 5 paired ports", "M02 prend en charge uniquement 10 ports indépendants ou 5 paires de ports",
+    "M02 は独立 10 ポートまたは 2 ポートずつ並列接続した 5 組のみに対応します", "M02 unterstützt nur 10 unabhängige Anschlüsse oder 5 Paare",
+    "M02 solo admite 10 puertos independientes o 5 pares de puertos", "M02 suporta apenas 10 portas independentes ou 5 pares de portas",
+    "M02 поддерживает только 10 независимых портов или 5 пар портов", "M02 में केवल 10 स्वतंत्र पोर्ट या 5 जोड़े समर्थित हैं",
+    "يدعم M02 عشرة منافذ مستقلة أو خمسة أزواج من المنافذ فقط", "M02 কেবল ১০টি স্বতন্ত্র পোর্ট বা ৫ জোড়া পোর্ট সমর্থন করে",
+    "M02 hanya mendukung 10 port mandiri atau 5 pasang port", "M02 صرف 10 الگ پورٹس یا پورٹس کے 5 جوڑوں کی معاونت کرتا ہے"],
 ];
+
+/* 共用的机型名称、切换提示、错选汽车桩固件提示仅型号不同。 */
+const sharedModelKeys = ["摩托车充电桩 M01", "这是摩托车充电桩 M01，正在切换", "这是汽车充电桩 AC06 的固件，不能升级到摩托车充电桩 M01"];
+for (const row of MERGE_ROWS.filter(([key]) => sharedModelKeys.includes(key))) {
+  MERGE_ROWS.push(row.map((text) => text.replace("M01", "M02")));
+}
 
 export const mergePacks = {};
 MERGE_LANGS.forEach((lang, index) => {

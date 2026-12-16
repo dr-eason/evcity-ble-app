@@ -57,6 +57,8 @@ test("UpdateFirmware：sn、location、retries、retrieveDate、retryInterval；
   assert.equal(fwUrlOk(AC06_URL, "m01"), false);
   assert.equal(fwUrlOk(M01_URL, "ac06"), false);
   assert.ok(fwUrlOk(M01_URL, "m01"));
+  assert.ok(fwUrlOk(M01_URL, "m02"));
+  assert.equal(fwUrlOk(AC06_URL, "m02"), false);
   assert.equal(reqUpdateFirmware("", AC06_URL, "ac06", 0), null);
 });
 
@@ -151,11 +153,15 @@ test("手机上的文件在升级服务器上找得到：用服务器上那一�
 /* ---- 四 ---- */
 test("桩的类型：EVCM 开头是 M01、EVC_ 开头是 AC06，猜不出让用户选；选过就记住（单独的键，不动已添加的列表）", () => {
   assert.equal(guessKind("EVCM_A1B2C3"), "m01");
+  assert.equal(guessKind("evcm02_a1b2c3"), "m02");
+  assert.equal(guessKind("EVCM02"), "");
   assert.equal(guessKind("evc_a1b2c3"), "ac06");
   assert.equal(guessKind("B60007"), "");
   const data = {};
   const store = { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = v; } };
   assert.equal(kindFor("B60007", loadKinds(store)), "");
+  saveKind(store, "B60007", "m02");
+  assert.equal(kindFor("B60007", loadKinds(store)), "m02");
   saveKind(store, "B60007", "m01");
   assert.equal(kindFor("B60007", loadKinds(store)), "m01");
   assert.equal(kindFor("EVCM_X", loadKinds(store)), "m01");
@@ -216,6 +222,12 @@ test("t443u 云端选的包：下载核对长度、CRC、型号，过了才能�
   /* 服务器上的文件其实是 M01 的（放错了目录）。 */
   const m = fwImage("m01");
   const mName = named(m, "3.05.00");
+  const m02 = fwImage("m02");
+  const name02 = named(m02, "3.05.00");
+  assert.match(localCheck(mName, m, "m02").error, /M02 兼容标记/);
+  assert.equal(localCheck(name02, m02, "m02").crc, crcHex(m02));
+  assert.match((await verifyCloudPick("m02", { name: mName, url: url(mName, "M01") }, serve(m))).error, /M02 兼容标记/);
+  assert.deepEqual(await verifyCloudPick("m02", { name: name02, url: url(name02, "M01") }, serve(m02)), { ok: true });
   assert.match((await verifyCloudPick("ac06", { name: mName, url: url(mName) }, serve(m))).error, /M01 的固件，不能升级到汽车充电桩 AC06/);
   /* 型号块坏了。 */
   const bad = fwImage("ac06", { inv: 1 });

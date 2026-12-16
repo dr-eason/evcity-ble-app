@@ -16,9 +16,9 @@ import {
 import { languages, translate } from "../src/i18n.js";
 import { tzPacks } from "../src/packs-tz.js";
 
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
 
 test("39 个时区：整点 -12 到 +14，加 12 个半小时、45 分的", () => {
   const extra = [-570, -210, 210, 270, 330, 345, 390, 525, 570, 630, 765, 825];
@@ -32,7 +32,7 @@ test("39 个时区：整点 -12 到 +14，加 12 个半小时、45 分的", () =
   assert.equal(new Set(TZ_ZONES).size, 39);
 });
 
-test("和屏幕固件 screen.c 的 s_tz_list[] 逐项相同", () => {
+test("和屏幕固件 screen.c 的 s_tz_list[] 逐项相同", { skip: !hasRepoPath("AC06/app/src/screen.c") }, () => {
   const src = read("AC06/app/src/screen.c");
   const m = src.match(/static const int16_t s_tz_list\[TZ_COUNT\] = \{([^}]*)\}/);
   assert.ok(m, "screen.c 里没找到 s_tz_list");
@@ -41,7 +41,7 @@ test("和屏幕固件 screen.c 的 s_tz_list[] 逐项相同", () => {
   assert.match(src, /#define TZ_COUNT\s+39u/);
 });
 
-test("和迪文屏工具 tz_zones.py 的 ZONES 逐项相同", () => {
+test("和迪文屏工具 tz_zones.py 的 ZONES 逐项相同", { skip: !hasRepoPath("AC06/文档/迪文屏/工具/tz_zones.py") }, () => {
   const code = "import sys, json; sys.path.insert(0, sys.argv[1]); import tz_zones; " +
     "print(json.dumps([list(tz_zones.ZONES), [tz_zones.label(z) for z in tz_zones.ZONES]]))";
   let out;

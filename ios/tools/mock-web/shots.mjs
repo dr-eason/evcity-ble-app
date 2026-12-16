@@ -156,7 +156,7 @@ async function main() {
 
     /* 2. 充电页：点第一台，等密码自动核对完、状态行到了。 */
     await click("button.device.pile", 0);
-    await waitFor("button.gear");
+    await waitFor("nav.tabbar");
     await sleep(2500);
     await shot("ios_mock_charge.png");
 
@@ -168,12 +168,20 @@ async function main() {
 
     /* 4. 设置菜单。 */
     await optional("ios_mock_menu.png", async () => {
-      await click("button.gear");
+      await clickText("设置");
       await sleep(1500);
     });
 
-    /* 5. 固件升级页（选文件的按钮在这一页）。 */
+    /* 5. 界面皮肤选择页。 */
+    await optional("ios_mock_skin.png", async () => {
+      await clickText("界面皮肤");
+      await sleep(600);
+    });
+
+    /* 6. 固件升级页（选文件的按钮在这一页）。 */
     await optional("ios_mock_ota.png", async () => {
+      await js(`window.evcTryBack()`);
+      await sleep(300);
       await clickText("固件升级");
       await sleep(800);
     });

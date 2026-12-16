@@ -18,9 +18,7 @@ import { parseTimeAck } from "../src/time-sync.js";
 import { languages, translate } from "../src/i18n.js";
 import { tzPacks } from "../src/packs-tz.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 const utc = (y, mo, d, h, mi, s) => Date.UTC(y, mo - 1, d, h, mi, s || 0) / 1000;
 
 test("时间字符串：UTC 秒 + 时区分钟，固定 16 个字符，不显示秒", () => {
@@ -254,7 +252,7 @@ test("读桩时间：中途断开", async () => {
   assert.deepEqual(pile.sent, ["TIMEGET"]);
 });
 
-test("固件 wb2.c：TIMEGET 在白名单里，应答格式和这里解析的一样", () => {
+test("固件 wb2.c：TIMEGET 在白名单里，应答格式和这里解析的一样", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const src = read("AC06/app/src/wb2.c");
   assert.ok(src.includes('strcmp(text, "TIMEGET") == 0'));
   assert.ok(src.includes('strcmp(cmd, "TIMEGET") == 0'));

@@ -11,6 +11,7 @@ import { mountShell, textOf } from "./helpers/mount-shell.mjs";
 import { createPile } from "./helpers/m01-fw-versions.mjs";
 import { APP_VERSION } from "../src/m01/fw-compat.js";
 import { typeFromStatus } from "../src/devtype.js";
+import { LAYOUT_IDS } from "../src/skin.js";
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1795000000000 });
 
@@ -38,22 +39,28 @@ function ac06Pile() {
   };
 }
 
-/* devices：[{ name, addr, kind: "ac06" | "m01" }]。 */
+/* devices：[{ name, addr, kind: "ac06" | "m01" | "m02" }]。 */
 async function setup(devices, opts = {}) {
   const piles = {};
-  devices.forEach((d) => { piles[d.addr] = d.kind === "m01" ? createPile(APP_VERSION, { caps: "FF" }) : ac06Pile(); });
+  devices.forEach((d) => {
+    piles[d.addr] = d.kind === "ac06" ? ac06Pile() : createPile(APP_VERSION, { caps: "FF" });
+  });
   let app = null;
   let linked = "";
   let seq = 0;
   const kindFromNative = opts.kindFromNative !== false;
   const deliver = (addr, lines) => {
     const mySeq = seq;
+    const device = devices.find((d) => d.addr === addr);
     lines.forEach((line, i) => setTimeout(() => {
       if (mySeq !== seq || linked !== addr) return;
+      if (line.startsWith("ACK SYS\t") && (device.kind === "m02" || device.model)) {
+        line += "\t" + (device.model || "M02");
+      }
       const kind = typeFromStatus(line);
       if (kind && kindFromNative && !piles[addr].kindSent) {
         piles[addr].kindSent = true;
-        app.vm.handle({ t: "kind", s: kind });
+        app.vm.handle({ t: "kind", s: kind === "m02" ? "m01" : kind });
       }
       app.vm.handle({ t: "line", s: line });
     }, 40 + 30 * i));
@@ -305,5 +312,161 @@ test("M01 密码页：外接键盘的数字、退格、回车也能用；回车�
   /* 离开密码页以后按键不再改密码。 */
   await press("7");
   assert.ok(app.text().includes("10 路充电桩"));
+  app.close();
+});
+
+test("所有皮肤在有别名时仍明确写出 M02，缓存的 M01 不覆盖广播", async () => {
+  const addr = "AA:00:00:00:00:81";
+  for (const layout of LAYOUT_IDS) {
+    const { app } = await setup([{ name: "EVCM02_A1B2C3", addr, kind: "m02" }], {
+      store: {
+        "evc-layout-skin": layout,
+        ["dev-type:" + addr]: "m01",
+        "evc.deviceAliases": JSON.stringify({ [addr]: "停车区" }),
+      },
+    });
+    const text = app.text();
+    assert.ok(text.includes("停车区"), layout + " " + text.slice(0, 300));
+    assert.ok(text.includes("摩托车充电桩 M02"), layout + " " + text.slice(0, 300));
+    assert.ok(!text.includes("M01"), layout);
+    app.close();
+  }
+});
+
+for (const kindFromNative of [true, false]) test("同地址 M02 ↔ M01 切换，协议共用、状态不串，原生 kind=" + kindFromNative, async () => {
+  const addr = "AA:00:00:00:00:82";
+  const device = { name: "EVCM02_A1B2C3", addr, kind: "m02", model: "M02" };
+  const { app, piles } = await setup([device], { kindFromNative, pins: { [addr]: "123456" } });
+  for (const model of ["M02", "M01", "M02"]) {
+    device.model = model;
+    device.name = model === "M02" ? "EVCM02_A1B2C3" : "EVCM_A1B2C3";
+    app.vm.handle({ t: "devs", list: [{ name: device.name, addr, rssi: -60 }] });
+    await flush();
+    assert.ok(app.text().includes("摩托车充电桩 " + model));
+    app.click(device.name);
+    await run(5000);
+    assert.deepEqual(profileCalls(app).slice(-2), ["setProfile m01", "connect " + addr]);
+    assert.ok(app.text().includes("10 路充电桩"));
+    assert.equal(app.store.get("dev-type:" + addr), model.toLowerCase());
+    assert.ok(piles[addr].log.includes("AUTH\t123456"));
+    app.click("断开蓝牙");
+    await run(500);
+  }
+  assert.equal(profileCalls(app).filter((c) => c === "disconnect").length, 3);
+  app.close();
+});
+
+test("原生先报 m01 且 PORTS 先到，随后 SYS 可以双向校准机型，不重连", async () => {
+  const addr = "AA:00:00:00:00:83";
+  const { app } = await setup([{ name: "EVCM_A1B2C3", addr, kind: "m01" }]);
+  app.click("EVCM_A1B2C3");
+  await flush();
+  app.vm.handle({ t: "kind", s: "m01" });
+  app.vm.handle({ t: "line", s: "ACK PORTS\t10\tP,0,0,0" });
+  for (const model of ["M02", "M01"]) {
+    app.vm.handle({ t: "line", s: "ACK SYS\t" + APP_VERSION + ".00\t10\t230.4\t31\t1\t-\tDOWN\tOFF\t-\t-\tFF\t" + model });
+    app.vm.handle({ t: "kind", s: "m01" });
+    app.vm.handle({ t: "line", s: "ACK PORTS\t10\tP,0,0,0" });
+    await flush();
+    assert.equal(app.store.get("dev-type:" + addr), model.toLowerCase());
+    assert.ok(app.text().includes("摩托车充电桩 " + model), app.text().slice(0, 250));
+  }
+  assert.equal(profileCalls(app).includes("disconnect"), false);
+  app.close();
+});
+
+test("M02 并充页面只有 10 路和 5 路，M01 保留四个选项", async () => {
+  for (const kind of ["m01", "m02"]) {
+    const addr = "AA:00:00:00:00:85";
+    const name = kind === "m02" ? "EVCM02_A1B2C3" : "EVCM_A1B2C3";
+    const { app } = await setup([{ name, addr, kind }], { pins: { [addr]: "123456" } });
+    app.click(name);
+    await run(5000);
+    app.click("设置");
+    await run(500);
+    app.click("并充");
+    await run(500);
+    const text = app.text();
+    assert.ok(text.includes("关闭：10 路独立") && text.includes("两路并充：5 路"), text.slice(0, 280));
+    assert.equal(text.includes("三路并充：3 路"), kind === "m01");
+    assert.equal(text.includes("五路并充：2 路"), kind === "m01");
+    app.close();
+  }
+});
+
+/* 在真实 Vue 表单里输入，不绕过 v-model 和保存按钮。假桩报 50–2000 W，保存值 800 W。 */
+async function powerForm(single) {
+  const addr = "AA:00:00:00:00:86";
+  const name = "EVCM02_A1B2C3";
+  const { app } = await setup([{ name, addr, kind: "m02" }], { pins: { [addr]: "123456" } });
+  app.click(name);
+  await run(5000);
+  if (single) {
+    app.byClass("port")[0].props.onClick();
+  } else {
+    app.click("设置");
+    await run(500);
+    app.click("功率上限");
+  }
+  await run(1500);
+  assert.ok(app.text().includes("出厂默认 1500 W"), app.text().slice(0, 380));
+  const fields = () => app.inputs().filter((el) => el.props.inputmode === "numeric");
+  assert.equal(fields().length, single ? 1 : 11);
+  assert.equal(fields()[0].value, "800", "已有较低设置原样显示");
+  async function write(index, value) {
+    const el = fields()[index];
+    el.value = String(value);
+    for (const fn of el.listeners.input || []) fn({ target: el });
+    if (el.props.onInput) el.props.onInput({ target: el });
+    await flush();
+  }
+  const commands = () => app.sent.filter((cmd) => cmd.startsWith("PLIMSET\t"));
+  async function submit(all) {
+    app.byClass("save")[all ? 1 : 0].props.onClick();
+    await run(500);
+  }
+  return { app, fields, write, commands, submit };
+}
+
+for (const form of ["单路", "列表", "全部"]) test("M02 功率输入 " + form + " 接受 1500 W，拒绝 1501 W", async () => {
+  const single = form === "单路";
+  const all = form === "全部";
+  const index = single ? 0 : all ? 10 : 5;
+  for (const value of [1501, 1500]) {
+    const { app, fields, write, commands, submit } = await powerForm(single);
+    assert.equal(fields()[index].props.placeholder, "1500");
+    await write(index, value);
+    await submit(all);
+    assert.deepEqual(commands(), value > 1500 ? [] : ["PLIMSET\t" + (all ? 0 : index + 1) + "\t1500"]);
+    app.close();
+  }
+});
+
+test("M02 输入后 SYS 更正为 M01，原先能填的 1500 W 不得发给 M01", async () => {
+  const { app, fields, write, commands, submit } = await powerForm(false);
+  await write(10, 1500);
+  app.vm.handle({ t: "line", s: "ACK SYS\t" + APP_VERSION + ".00\t10\t230.4\t31\t1\t-\tDOWN\tOFF\t-\t-\tFF\tM01" });
+  await flush();
+  assert.ok(app.text().includes("出厂默认 800 W"));
+  assert.equal(fields()[10].props.placeholder, "800");
+  await submit(true);
+  assert.deepEqual(commands(), []);
+  app.close();
+});
+
+test("M02 并充时按端口数折算，固件报告更低上限时三个控件都按小值", async () => {
+  const { app, fields, write, commands, submit } = await powerForm(false);
+  app.vm.handle({ t: "line", s: "ACK PLIM\t5\t100\t4000\t1200,1200,1200,1200,1200" });
+  await flush();
+  assert.equal(fields().length, 6);
+  assert.ok(app.text().includes("出厂默认 3000 W"));
+  assert.ok(fields().every((el) => el.props.placeholder === "3000"));
+  app.vm.handle({ t: "line", s: "ACK PLIM\t5\t100\t2400\t1200,1200,1200,1200,1200" });
+  await flush();
+  assert.ok(app.text().includes("出厂默认 2400 W"));
+  assert.ok(fields().every((el) => el.props.placeholder === "2400"));
+  await write(5, 2401);
+  await submit(true);
+  assert.deepEqual(commands(), []);
   app.close();
 });

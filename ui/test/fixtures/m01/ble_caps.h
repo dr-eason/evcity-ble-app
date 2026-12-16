@@ -28,14 +28,25 @@
 #define BLE_CAP_WIFI_IP         13u  /* 3.05.00 WIPGET / WIPSET：WiFi 的 IP 设置（DHCP / 手动） */
 #define BLE_CAP_OCPP_MODE       14u  /* 3.05.00 OCPPMODEGET / OCPPMODESET：OCPP 默认系统 / 自定义（固件 3.05.01 起才有；
                                       * since 只给没有能力位的老固件用，不能晚于 App 3.05） */
+#define BLE_CAP_DIP_LIVE        15u  /* 3.07.00 拨码 1 蓝牙 / WiFi 二选一、实时切换：蓝牙模式下 WIFISWSET、OCPPSWSET、LTESET、
+                                      * WJOIN 只保存（回 OK，不联网），WSCAN 照扫；开关的 GET 回保存的值
+                                      * （固件 3.07.01 起才有；since 只给没有能力位的老固件用，不能晚于 App 3.07） */
 
-/* 这一版固件有的全部能力。 */
+#define BLE_CAP_PORT_QR         16u  /* 3.08.00 M02 迪文屏版，按逻辑端口设置、查询二维码 */
+#define BLE_CAP_DWIN_PANEL      17u  /* 3.08.00 J7 迪文屏固件 */
+#define BLE_CAP_DIGITAL_PANEL   18u  /* 3.08.00 J7 数字触摸板固件 */
+
+/* 所有机型共有的能力。J7 只报告编入的驱动，二维码配置只在 M02 迪文屏版报告。 */
 #define BLE_CAPS  ((1uL << BLE_CAP_PORTS_X) | (1uL << BLE_CAP_PAY_INFO) | (1uL << BLE_CAP_PAY_RULES) | \
                    (1uL << BLE_CAP_PARALLEL) | (1uL << BLE_CAP_ORDER_PAGING) |                       \
                    (1uL << BLE_CAP_AUTH_GATE) | (1uL << BLE_CAP_WRITE_QUOTA) |                       \
                    (1uL << BLE_CAP_OCPP_WSS) | (1uL << BLE_CAP_ADV_DIAG) |                           \
                    (1uL << BLE_CAP_PAY_HOLD) | (1uL << BLE_CAP_SNAPSHOT) |                           \
                    (1uL << BLE_CAP_WSCAN_ANYTIME) | (1uL << BLE_CAP_AP_HEX) |                       \
-                   (1uL << BLE_CAP_WIFI_IP) | (1uL << BLE_CAP_OCPP_MODE))
+                   (1uL << BLE_CAP_WIFI_IP) | (1uL << BLE_CAP_OCPP_MODE) |                        \
+                   (1uL << BLE_CAP_DIP_LIVE))
+#define BLE_CAPS_DIGITAL  (BLE_CAPS | (1uL << BLE_CAP_DIGITAL_PANEL))
+#define BLE_CAPS_DWIN     (BLE_CAPS | (1uL << BLE_CAP_DWIN_PANEL))
+#define BLE_CAPS_M02_DWIN (BLE_CAPS_DWIN | (1uL << BLE_CAP_PORT_QR))
 
 #endif /* BLE_CAPS_H */

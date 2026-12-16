@@ -18,9 +18,7 @@ import { languages, translate } from "../src/i18n.js";
 import { authPacks } from "../src/packs-auth.js";
 import { repoVersion } from "./helpers/repo-version.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 
 /* ---------------------------------------------------------------- 应答的格式 */
 
@@ -63,7 +61,7 @@ test("别的应答不会被误认（2.7.1 按子串找 AUTH / OK 会认错）", 
   for (const line of others) assert.equal(parseAuthLine(line), null, String(line));
 });
 
-test("固件里的字符串和这里认的是同一套", () => {
+test("固件里的字符串和这里认的是同一套", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const fw = read("AC06/app/src/wb2.c");
   assert.match(fw, /ble_queue\("ACK AUTH OK"\)/);
   assert.match(fw, /ble_queue\("ACK AUTH FAIL"\)/);

@@ -3,7 +3,7 @@
  * 一份配置按下面的顺序一项一项读、一项一项写，命令见 文档/04-协议/M01蓝牙协议.md。
  * 只有 M01 有的配置项。 */
 
-import { PARALLEL_MODES, PORT_COUNT, parallelPorts, parsePar, parseParSet, parsePay, parsePlim, parsePortAck, payCommand, plimCommand } from "./ports.js";
+import { PARALLEL_MODES, PORT_COUNT, parallelModesFor, parallelPorts, parsePar, parseParSet, parsePay, parsePlim, parsePortAck, payCommand, plimCommand, plimCountAllowed, plimRange } from "./ports.js";
 import { checkWifiIp, parseWipLine, sameWifiIp, tidyWifiIp, wifiIpCommand } from "../wifi-ip.js";
 import {
   OCPP_MODE_DEFAULT, acceptOcppModeGet, acceptOcppModeSet, ocppModeCommand, ocppModeSetOk, parseOcppModeLine,
@@ -466,8 +466,18 @@ function plimStep(port, watts) {
   };
 }
 
-function plimPlan(body) {
-  if (!validPlim(body.plim)) return { error: "这份配置里没有这一项" };
+/* 备份可能来自其他机型，不信任文件里原先记录的量程。整项先检查，避免发出一半。 */
+export function profilePlimError(list, type, report) {
+  if (!validPlim(list)) return "这份配置里没有这一项";
+  if (!plimCountAllowed(list.length, type)) return "M02 只支持 10 路独立或两路并充为 5 路";
+  if (report && report.count !== list.length) return "这份配置的端口数和充电桩现在的不一样";
+  const { min, max } = plimRange(report || { count: list.length }, type);
+  return list.some((w) => w < min || w > max) ? "数值不在这台桩允许的范围内" : "";
+}
+
+function plimPlan(body, type, report) {
+  const error = profilePlimError(body.plim, type, report);
+  if (error) return { error };
   const same = body.plim.every((w) => w === body.plim[0]);
   if (same) return { list: [plimStep(0, body.plim[0])] };
   return { list: body.plim.map((w, index) => plimStep(index + 1, w)) };
@@ -547,8 +557,9 @@ function payPlan(body, can) {
 }
 
 /* 只保存、不重启（第二个参数 0）。有端口在充时桩回 BUSY。 */
-function parPlan(body) {
+function parPlan(body, type) {
   if (!validPar(body.par)) return { error: "这份配置里没有这一项" };
+  if (!parallelModesFor(type).includes(body.par)) return { error: "M02 只支持 10 路独立或两路并充为 5 路" };
   return {
     list: [{
       command: "PARSET\t" + body.par + "\t0",
@@ -564,18 +575,18 @@ function parPlan(body) {
 
 /* can：这台桩有没有某项能力（见文件开头）。返回 { list } 或 { error }；error 是 "wss" 时
  * 带 lack（缺的能力名），界面用 fw-compat.js 的 lackNote 出字。 */
-export function writePlan(key, body, can) {
+export function writePlan(key, body, can, type, report) {
   const has = typeof can === "function" ? can : allCaps;
   if (!body) return { error: "这份配置里没有这一项" };
   switch (key) {
     case "safety":
       return safetyCommand(body);
     case "plim":
-      return plimPlan(body);
+      return plimPlan(body, type, report);
     case "pay":
       return payPlan(body, has);
     case "par":
-      return parPlan(body);
+      return parPlan(body, type);
     case "ocfw":
       if (!body.ocfw || !validOcfw(body.ocfw.text)) return { error: "没有保存。版本号最长 20 位，只能是可见英文字符" };
       return { list: [ackStep("OCFWSET\t" + (body.ocfw.on ? "1" : "0") + "\t" + body.ocfw.text, "OCFWSET")] };

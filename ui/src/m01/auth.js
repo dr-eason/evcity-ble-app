@@ -65,11 +65,12 @@ export function parseAuthLine(line) {
 /* 被拒的命令重新通过后要不要补发。
  *   AUTH、HB           不是这回事
  *   OTA…               固件数据有先后，补发一条没有意义，交给升级流程自己处理
+ *   PQR…               端口码按组收发，鉴权恢复后由当前页面重新读取
  *   TIMESET            带着发出时刻的手机时间，晚发就不准了；授时流程会重新跑 */
 export function resendable(text) {
   const name = commandName(text);
   if (!name || name === "AUTH" || name === "HB" || name === "TIMESET") return false;
-  if (name.indexOf("OTA") === 0) return false;
+  if (name.startsWith("OTA") || name.startsWith("PQR")) return false;
   return true;
 }
 

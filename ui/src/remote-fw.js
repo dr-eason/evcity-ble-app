@@ -27,6 +27,7 @@ import {
   CLOUD_BASE, cloudDir, cloudDirPath, cloudUrl, crcOk, filesFrom, firmwareFrom, parseBinName, versionParts, versionsFrom,
 } from "./cloud-fw.js";
 import { firmwareKind, firmwareTypeError, fwIdOf } from "./ota-guard.js";
+import { isKnownType, TYPE_M02 } from "./devtype.js";
 import { iotBody } from "./iot.js";
 
 export const UPDATE_RETRIES = 3;
@@ -65,11 +66,13 @@ export function reqUpdateFirmware(sn, location, kind, now) {
   });
 }
 
-/* 从 SN 猜是哪种桩：EVCM 开头是摩托车桩 M01，EVC_ 开头是汽车桩 AC06；猜不出返回 ""（让用户选）。
+/* 从 SN 猜是哪种桩：EVCM02_ 是 M02，EVCM_ 是 M01，EVC_ 开头是汽车桩 AC06；猜不出返回 ""（让用户选）。
  * t436u 以后新加的 SN 是 6 位、不带前缀，猜不出，都由用户在页面上选一次（记在 KIND_STORE_KEY）；
  * 只有 6 位规则以前存下的带前缀条目还能猜。 */
 export function guessKind(sn) {
   const text = String(sn || "").toUpperCase();
+  if (/^[0-9A-Z]{6}$/.test(text)) return "";
+  if (/^EVCM02_/.test(text)) return TYPE_M02;
   if (/^EVCM/.test(text)) return "m01";
   if (/^EVC_/.test(text)) return "ac06";
   return "";
@@ -80,7 +83,7 @@ export function loadKinds(storage) {
     const raw = JSON.parse((storage && storage.getItem(KIND_STORE_KEY)) || "{}");
     const out = {};
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      for (const sn of Object.keys(raw)) if (raw[sn] === "ac06" || raw[sn] === "m01") out[sn] = raw[sn];
+      for (const sn of Object.keys(raw)) if (isKnownType(raw[sn])) out[sn] = raw[sn];
     }
     return out;
   } catch (e) {
@@ -90,7 +93,7 @@ export function loadKinds(storage) {
 
 export function saveKind(storage, sn, kind) {
   const all = loadKinds(storage);
-  if (kind === "ac06" || kind === "m01") all[sn] = kind;
+  if (isKnownType(kind)) all[sn] = kind;
   else delete all[sn];
   try {
     if (storage) storage.setItem(KIND_STORE_KEY, JSON.stringify(all));
@@ -112,7 +115,12 @@ export function localCheck(name, bytes, kind) {
   const id = fwIdOf(bytes);
   if (id.present && !id.ok) return { error: firmwareTypeError(kind, bytes) };
   const got = firmwareKind(bytes);
-  if (got && kind && got !== kind) return { error: kind === "m01" ? "这个文件不是摩托车桩 M01 的固件" : "这个文件不是汽车桩 AC06 的固件" };
+  if (kind === TYPE_M02 || (kind === "m01" && got === "m01")) {
+    const error = firmwareTypeError(kind, bytes, "digital");
+    if (error) return { error };
+  } else if (got && kind && got !== kind) {
+    return { error: kind === "m01" ? "这个文件不是摩托车桩 M01 的固件" : "这个文件不是汽车桩 AC06 的固件" };
+  }
   if (!got) return { error: "认不出这个文件是哪种充电桩的固件" };
   return { version: info.version, crc: info.crc };
 }
@@ -138,6 +146,11 @@ export async function locateOnServer(kind, name, get) {
   const file = list.items.find((item) => item.name === name && item.crc === info.crc);
   if (!file) return { error: "升级服务器上没有这个文件，手机上的文件不能经 OCPP 升级。请用云端固件，或用蓝牙连接后升级" };
   const url = cloudUrl(file.href);
+  /* M02 远程升级发的是服务器地址，手机选的本地副本通过后也要核对服务器内容。 */
+  if (kind === TYPE_M02) {
+    const checked = await verifyCloudPick(kind, { name, url }, get);
+    if (!checked.ok) return checked;
+  }
   return fwUrlOk(url, kind) ? { url } : { error: "升级服务器上没有这个文件，手机上的文件不能经 OCPP 升级。请用云端固件，或用蓝牙连接后升级" };
 }
 
@@ -150,12 +163,13 @@ export async function verifyCloudPick(kind, pick, get) {
   const result = await get(pick.url, "bin");
   const got = firmwareFrom(result || {}, kind, { name: pick.name });
   if (got.problem) return { error: got.problem.text, vars: got.problem.vars };
-  const bad = firmwareTypeError(kind, got.bytes);
+  const bad = firmwareTypeError(kind, got.bytes, "digital");
   if (bad) return { error: bad };
   return { ok: true };
 }
 
 export function kindLabel(kind) {
+  if (kind === TYPE_M02) return "摩托车桩 M02";
   return kind === "m01" ? "摩托车桩 M01" : kind === "ac06" ? "汽车桩 AC06" : "";
 }
 export { cloudDir };

@@ -4,7 +4,7 @@
  *   三、模式是粘的：拨开关只发 OCPPSWSET；默认系统不把默认地址用 OCPPSET 写回去。
  *   四、AC06 一键配置（profile.js）：新备份带模式，旧备份没有模式照样能导入、下发时不改桩上的模式。
  *   五、M01 一键配置（m01/profile.js、profile-file.js）：有 ocppMode 能力才读写，不动 WiFi IP 那一套。
- *   六、12 种语言；两款页面都用了这几句，M01 页面只问 can("ocppMode")；「通讯协议」还在。 */
+ *   六、12 种语言；两款页面都用了这几句，M01 页面只问 can("ocppMode")；版本行标注「热更新」。 */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -234,7 +234,7 @@ test("M01 一键配置：有 ocppMode 才读写服务器类型；默认系统不
 });
 
 /* ---- 六 ---- */
-test("12 种语言配齐；两款页面用到的都有译文；M01 只问 can(\"ocppMode\")；「通讯协议」还在", () => {
+test("12 种语言配齐；两款页面用到的都有译文；M01 只问 can(\"ocppMode\")；版本行标注「热更新」", () => {
   const langs = languages.map((item) => item.code || item.id || item).filter((code) => code !== "zh");
   for (const row of OCPP_MODE_ROWS) assert.equal(row.length, OCPP_MODE_LANGS.length + 1, row[0]);
   for (const lang of OCPP_MODE_LANGS) {
@@ -252,8 +252,8 @@ test("12 种语言配齐；两款页面用到的都有译文；M01 只问 can(\"
       "这台充电桩的固件还没有默认系统 / 自定义平台的选择，升级固件后可以选择"]) {
       assert.ok(text.includes("t('" + key + "')"), file + " " + key);
     }
-    assert.ok(text.includes("t('通讯协议')"), file + " 的「通讯协议」不能改回去");
-    assert.ok(!text.includes("t('热更新')"), file);
+    assert.ok(text.includes("t('热更新') }} <bdi dir=\"ltr\">{{ h5RevText"), file + " 的版本行应标注「热更新」");
+    assert.ok(!text.includes("t('通讯协议')"), file);
   }
   assert.match(ui("src/m01/M01App.vue"), /can\("ocppMode"\)/);
 });

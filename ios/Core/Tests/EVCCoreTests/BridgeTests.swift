@@ -148,6 +148,15 @@ final class BridgeCallTests: XCTestCase {
         XCTAssertEqual(decode(BridgeEvent.kind("m01").json)["s"] as? String, "m01")
     }
 
+    func testSetSystemBar() {
+        XCTAssertEqual(call("setSystemBar", ["#090b10", false]), .setSystemBar(rgb: 0x090B10, lightBar: false))
+        XCTAssertEqual(call("setSystemBar", ["#F2F6FC", true]), .setSystemBar(rgb: 0xF2F6FC, lightBar: true))
+        XCTAssertNil(call("setSystemBar", ["090b10", false]))
+        XCTAssertNil(call("setSystemBar", ["#fff", true]))
+        XCTAssertNil(call("setSystemBar", ["#zzzzzz", true]))
+        XCTAssertNil(call("setSystemBar"))
+    }
+
     func testExportFileName() {
         XCTAssertEqual(ExportRules.fileName("a:b*c?.txt"), "abc.txt.json")
         XCTAssertEqual(ExportRules.fileName(".hidden"), ExportRules.defaultName)
@@ -363,11 +372,11 @@ final class BridgeEventTests: XCTestCase {
 
     func testShimInitAppVersion() {
         let script = ShimInit(locale: "en", gate: [:], mock: false, nativeFilePicker: false,
-                              appVersion: "3.07", appBuild: "30700").script
+                              appVersion: "3.08", appBuild: "30800").script
         let body = String(script.dropFirst("window.__evcInit = ".count).dropLast(2))
         let object = decode(body)
-        XCTAssertEqual(object["appVersion"] as? String, "3.07")
-        XCTAssertEqual(object["appBuild"] as? String, "30700")
+        XCTAssertEqual(object["appVersion"] as? String, "3.08")
+        XCTAssertEqual(object["appBuild"] as? String, "30800")
     }
 
     // 界面热更新：没有热更新的值时 ShimInit 的脚本和以前一样（一句 window.__evcInit = {...};）。

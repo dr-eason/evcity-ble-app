@@ -6,19 +6,113 @@
     <header class="top">
       <div>
         <svg class="logo" viewBox="0 0 108 28" width="108" height="28" aria-label="EVCITY">
-          <text x="0" y="20" fill="#f5c400" font-size="22" font-weight="700" font-family="sans-serif">EVCITY</text>
-          <rect x="0" y="25" width="28" height="2" fill="#f5c400"/>
+          <text x="0" y="20" fill="var(--accent, #f5c400)" font-size="22" font-weight="800" font-family="sans-serif">EVCITY</text>
+          <rect x="0" y="25" width="32" height="2.5" rx="1.25" fill="var(--accent, #f5c400)"/>
         </svg>
         <p class="sub">{{ t(pageTitle, pageTitleVars) }}</p>
         <p v-if="page !== 'charge' && page !== 'link' && faultText" class="fault on">{{ faultText }}</p>
       </div>
-      <button v-if="isTabPage(page) || page === 'link'" class="lang" @click="openLang">{{ currentLangName }}</button>
+      <div v-if="isTabPage(page) || page === 'link'" class="top-acts">
+        <button type="button" class="skin-btn" :aria-label="t('界面皮肤')" :title="t('界面皮肤')" @click="openSkin">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                  d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+            <circle cx="8" cy="10" r="1.25" fill="currentColor"/>
+            <circle cx="11.5" cy="7.5" r="1.25" fill="currentColor"/>
+            <circle cx="15.5" cy="9" r="1.25" fill="currentColor"/>
+          </svg>
+        </button>
+        <button class="lang" @click="openLang">{{ currentLangName }}</button>
+      </div>
       <button v-else class="text" @click="back">{{ t('返回') }}</button>
     </header>
 
+    <!-- 极简触控（nordic）：顶部分段胶囊切换器取代底部标签栏 -->
+    <nav v-if="tabBarOn && layoutId === 'nordic'" class="nordic-seg" role="tablist">
+      <button v-for="item in TABS" :key="'nd-' + item.id" type="button" class="nordic-seg-btn"
+              :class="{ on: page === item.id }" role="tab"
+              :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
+        {{ t(item.label) }}
+      </button>
+    </nav>
+
+    <!-- 机械拟物（retro）：顶部带发光 LED 灯珠的实体机械琴键栏 -->
+    <nav v-if="tabBarOn && layoutId === 'retro'" class="retro-keys" role="tablist">
+      <button v-for="item in TABS" :key="'rt-' + item.id" type="button" class="retro-key"
+              :class="{ on: page === item.id }" role="tab"
+              :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
+        <i class="retro-led" aria-hidden="true"></i>
+        <span>{{ t(item.label) }}</span>
+      </button>
+    </nav>
+
+    <!-- 萌趣可爱（cute）：右侧糖果气泡悬浮导航坞 -->
+    <aside v-if="tabBarOn && layoutId === 'cute'" class="bento-dock">
+      <button v-for="item in TABS" :key="'bt-' + item.id" type="button" class="bento-dock-btn"
+              :class="{ on: page === item.id }" @click="goTab(item.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="item.id === 'charge'" fill="currentColor" d="M13.2 2 4.5 13.4h6.2L9.8 22l8.7-11.4h-6.2L13.2 2z"/>
+          <g v-else-if="item.id === 'orders'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4.5" y="3" width="15" height="18" rx="2.5"/>
+            <path d="M8.5 8h7M8.5 12h7M8.5 16h4.5"/>
+          </g>
+          <path v-else fill="currentColor" d="M19.4 13.4a7.8 7.8 0 0 0 .1-1.4 7.8 7.8 0 0 0-.1-1.4l2-1.6-2-3.4-2.4 1a7.2 7.2 0 0 0-1.2-.7L15.2 3h-6.4L8.2 6a7.2 7.2 0 0 0-1.2.7l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1a7.2 7.2 0 0 0 1.2.7L8.8 21h6.4l.6-2.9a7.2 7.2 0 0 0 1.2-.7l2.4 1 2-3.4-2-1.6zM12 15.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4z"/>
+        </svg>
+        <span>{{ t(item.label) }}</span>
+      </button>
+      <span class="bento-dock-sep" aria-hidden="true"></span>
+      <button type="button" class="bento-dock-btn" @click="openSkin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+        </svg>
+        <span>{{ t('皮肤') }}</span>
+      </button>
+    </aside>
+
+    <!-- 极客矩阵（matrix）：左侧竖向操控导轨 -->
+    <aside v-if="tabBarOn && layoutId === 'matrix'" class="matrix-rail">
+      <span class="matrix-rail-brand" dir="ltr">EVC//{{ model }}</span>
+      <button v-for="item in TABS" :key="'mx-' + item.id" type="button" class="matrix-rail-btn"
+              :class="{ on: page === item.id }" @click="goTab(item.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="item.id === 'charge'" fill="currentColor" d="M13.2 2 4.5 13.4h6.2L9.8 22l8.7-11.4h-6.2L13.2 2z"/>
+          <g v-else-if="item.id === 'orders'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4.5" y="3" width="15" height="18" rx="2.5"/>
+            <path d="M8.5 8h7M8.5 12h7M8.5 16h4.5"/>
+          </g>
+          <path v-else fill="currentColor" d="M19.4 13.4a7.8 7.8 0 0 0 .1-1.4 7.8 7.8 0 0 0-.1-1.4l2-1.6-2-3.4-2.4 1a7.2 7.2 0 0 0-1.2-.7L15.2 3h-6.4L8.2 6a7.2 7.2 0 0 0-1.2.7l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1a7.2 7.2 0 0 0 1.2.7L8.8 21h6.4l.6-2.9a7.2 7.2 0 0 0 1.2-.7l2.4 1 2-3.4-2-1.6zM12 15.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4z"/>
+        </svg>
+        <span>{{ t(item.label) }}</span>
+      </button>
+      <span class="matrix-rail-spacer"></span>
+      <button type="button" class="matrix-rail-btn" @click="openSkin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+        </svg>
+        <span>{{ t('皮肤') }}</span>
+      </button>
+      <button type="button" class="matrix-rail-btn exit" @click="disconnect">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/>
+        </svg>
+        <span>{{ t('断开') }}</span>
+      </button>
+    </aside>
+
+    <div v-if="showPortScan" class="port-scan">
+      <button type="button" class="ghost" :disabled="!portsSeen || portBusyCmd || !!portScanId" @click="scanPort">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none">
+          <path d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M3 12h18"/>
+        </svg>
+        {{ t(portScanId ? '正在扫码' : '扫码选择端口') }}
+      </button>
+      <p v-if="portScanNote" role="status" class="note warn">{{ t(portScanNote) }}</p>
+    </div>
     <section v-if="page === 'link'" class="body">
       <div class="card device kind-card">
-        <span><strong>{{ linkShown || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
+        <span><strong>{{ linkShown || model }}</strong><small>{{ t(modelTitle) }}</small></span>
         <em class="ver">{{ linkAddr }}</em>
       </div>
       <div class="wait">
@@ -28,10 +122,23 @@
       <button class="ghost" @click="disconnect">{{ t('取消') }}</button>
     </section>
 
+    <M01SkinCharge v-else-if="layoutId !== 'classic' && page === 'charge'"
+                   :layout="layoutId" :model="model" :link-shown="linkShown" :fault-text="faultText"
+                   :fw-label="fw === '—' ? '—' : verLabel(fw)" :sys="sys" :sys-seen="sysSeen"
+                   :clock="clock" :ocpp-kind="ocppKind" :ocpp-text="ocppText"
+                   :port-cards="portCards" :summary="summary"
+                   :summary-watts="summary.stale ? '—' : fmtWatts(summary.watts)"
+                   :ports-seen="portsSeen" :home-age="homeAge"
+                   :note="note" :note-vars="noteVars" :compat-shown="compatShown"
+                   :port-busy-cmd="portBusyCmd" :toggle-off="toggleOff" :stop-all-ask="stopAllAsk" :t="t"
+                   @open-port="openPort" @card-start="cardStart" @card-stop="cardStop"
+                   @ask-stop-all="stopAllAsk = true" @confirm-stop-all="confirmStopAll"
+                   @cancel-stop-all="stopAllAsk = false" @disconnect="disconnect" />
+
     <section v-else-if="page === 'charge'" class="body">
       <div class="station">
         <div class="station-head">
-          <strong>{{ linkShown || 'M01' }}</strong>
+          <strong>{{ linkShown || model }}</strong>
           <span class="fault" :class="{ on: faultText }">{{ faultText || t('无故障') }}</span>
         </div>
         <div class="station-grid">
@@ -121,8 +228,8 @@
         <p><small>{{ t('单价') }}</small><b>{{ portView.rate }}</b></p>
       </div>
       <p class="label">{{ t('功率上限 (W)') }}</p>
-      <input v-model="plimOne" class="field" inputmode="numeric" maxlength="5" :disabled="plimBusy" @input="plimOneDirty = true">
-      <p class="note">{{ t('超过上限持续 3 秒就停这一路。允许 {min} 到 {max} W。充电中修改立即生效，断电后仍然有效。', { min: plimMin, max: plimMax }) }}</p>
+      <input v-model="plimOne" :placeholder="String(plimDef)" class="field" inputmode="numeric" maxlength="5" :disabled="plimBusy" @input="plimOneDirty = true">
+      <p class="note">{{ t('超过上限持续 3 秒就停这一路。允许 {min} 到 {max} W。充电中修改立即生效，断电后仍然有效。', { min: plimMin, max: plimMax }) }} {{ t('出厂默认 {def} W。', { def: plimDef }) }}</p>
       <p v-if="plimNote" class="note">{{ t(plimNote, plimNoteVars) }}</p>
       <button class="go save" :class="saveCls('plimOne')" :disabled="plimBusy || saveOff('plimOne')" @click="savePlimOne">{{ saveLbl('plimOne') }}</button>
       <p v-if="saveWhy('plimOne')" class="save-why" :class="saveTone('plimOne')">{{ saveWhy('plimOne') }}</p>
@@ -148,6 +255,12 @@
       <button class="ghost" :disabled="ordersBusy" @click="loadOrders">{{ t('重新读取') }}</button>
     </section>
 
+    <Ac06SkinMenu v-else-if="layoutId !== 'classic' && page === 'menu'"
+                  :layout="layoutId" :groups="m01MenuGroups"
+                  :top-warn="compatShown ? t(compatShown) : ''"
+                  :top-warn-tone="!!(compatShown && compatShown.warn)"
+                  :t="t" @disconnect="disconnect" />
+
     <section v-else-if="page === 'menu'" class="body settings">
       <p v-if="compatShown" class="note" :class="{ warn: compatShown.warn }">{{ t(compatShown) }}</p>
       <p class="group-title">{{ t('充电设置') }}</p>
@@ -163,6 +276,10 @@
         <button class="card device" @click="openPar">
           <span><strong>{{ t('并充') }}</strong><small>{{ t('把相邻几路并成一路，功率更大') }}</small></span>
           <em>{{ parBrief }}</em>
+        </button>
+        <button v-if="portQrCount" class="card device" @click="openPortQr">
+          <span><strong>{{ t('屏幕二维码') }}</strong><small>{{ t('按端口设置扫码内容') }}</small></span>
+          <em>{{ t('当前为 {n} 路', { n: portQrCount }) }}</em>
         </button>
         <button class="card device" @click="openNetStop">
           <span><strong>{{ t('断网停充') }}</strong><small>{{ t('OCPP 掉线超时后停止充电') }}</small></span>
@@ -224,6 +341,10 @@
       </div>
       <p class="group-title">{{ t('关于') }}</p>
       <div class="group">
+        <button class="card device" @click="openSkin">
+          <span><strong>{{ t('界面皮肤') }}</strong><small>{{ t('切换这个 App 的配色与外观风格') }}</small></span>
+          <em class="ver"><i class="swatch" :style="{ background: activeTheme.accent }"></i>{{ skinSummaryLabel }}</em>
+        </button>
         <button class="card device" @click="openRename">
           <span><strong>{{ t('设备名称') }}</strong><small>{{ t('只在这台手机上显示，不改充电桩') }}</small></span>
           <em class="alias-name" dir="ltr">{{ linkShown || '›' }}</em>
@@ -237,7 +358,7 @@
           <em>›</em>
         </button>
         <div class="card device">
-          <span><strong>{{ t('App 版本') }}</strong><small>{{ t('摩托车充电桩 M01') }} · {{ verLabel(M01_MODULE_VERSION) }}</small></span>
+          <span><strong>{{ t('App 版本') }}</strong><small>{{ t(modelTitle) }} · {{ verLabel(M01_MODULE_VERSION) }}</small></span>
           <em class="ver"><bdi dir="ltr">{{ appVersion ? verLabel(appVersion) : '—' }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi></em>
         </div>
       </div>
@@ -263,19 +384,51 @@
 
     <section v-else-if="page === 'plim'" class="body">
       <p class="note">{{ t('每一路的有功功率超过自己的上限并持续 3 秒，就停这一路。允许 {min} 到 {max} W。断电后仍然有效。', { min: plimMin, max: plimMax }) }}</p>
+      <p class="note">{{ t('出厂默认 {def} W。', { def: plimDef }) }}</p>
       <div class="plims">
         <label v-for="(value, index) in plimInputs" :key="index" class="plim">
           <b>{{ index + 1 }}</b>
-          <input v-model="plimInputs[index]" class="field" inputmode="numeric" maxlength="5" :disabled="plimBusy || !plimKnown" @input="plimDirty = true">
+          <input v-model="plimInputs[index]" :placeholder="String(plimDef)" class="field" inputmode="numeric" maxlength="5" :disabled="plimBusy || !plimKnown" @input="plimDirty = true">
         </label>
       </div>
       <p v-if="plimNote" class="note">{{ t(plimNote, plimNoteVars) }}</p>
       <button class="go save" :class="saveCls('plimList')" :disabled="plimBusy || !plimKnown || saveOff('plimList')" @click="savePlimList">{{ saveLbl('plimList') }}</button>
       <p v-if="saveWhy('plimList')" class="save-why" :class="saveTone('plimList')">{{ saveWhy('plimList') }}</p>
       <p class="label">{{ t('全部设为同一个值 (W)') }}</p>
-      <input v-model="plimAll" class="field" inputmode="numeric" maxlength="5" :disabled="plimBusy || !plimKnown">
+      <input v-model="plimAll" class="field" inputmode="numeric" maxlength="5" :placeholder="String(plimDef)" :disabled="plimBusy || !plimKnown">
       <button class="ghost save" :class="saveCls('plimAll')" :disabled="plimBusy || !plimKnown || saveOff('plimAll')" @click="savePlimAll">{{ saveLbl('plimAll', t('应用到全部端口')) }}</button>
       <p v-if="saveWhy('plimAll')" class="save-why" :class="saveTone('plimAll')">{{ saveWhy('plimAll') }}</p>
+    </section>
+
+    <section v-else-if="page === 'portQr'" class="body port-qr">
+      <div class="card qr-template">
+        <div class="qr-head">
+          <strong>{{ t('填充模板') }}</strong>
+          <small>{{ t('当前为 {n} 路', { n: portQrCount }) }}</small>
+        </div>
+        <input v-model="qrTemplate" class="field" dir="ltr" autocapitalize="off" autocomplete="off" :spellcheck="false"
+               :aria-label="t('填充模板')" :disabled="!qrEditable" placeholder="EVCM:1;SN={SN};PORT={PORT}" @input="qrEdited">
+        <p class="note">{{ t('用 {SN} 代表桩编号，{PORT} 代表两位端口号，{N} 代表不补零的端口号。') }}</p>
+        <p class="note">{{ t('模板不含端口号时，末尾数字会依次递增，没有数字则自动加上两位端口号。') }}</p>
+        <div class="qr-actions">
+          <button type="button" class="ghost" :disabled="!qrEditable" @click="fillQrs">{{ t('一键填充') }}</button>
+          <button type="button" class="ghost" :disabled="!qrEditable" @click="restoreQrs">{{ t('恢复默认') }}</button>
+        </div>
+      </div>
+      <p v-if="qrNotice" class="note" :class="{ warn: qrWarning }" role="status">{{ t(qrNotice, { n: portQrCount }) }}</p>
+      <template v-if="qrInputs.length">
+        <p class="note">{{ t('留空使用默认二维码，最多 47 个可打印的英文字符。') }}</p>
+        <label v-for="(_, i) in qrInputs" :key="i" class="qr-port">
+          <b>{{ String(i + 1).padStart(2, '0') }}</b>
+          <input v-model="qrInputs[i]" class="field" dir="ltr" autocapitalize="off" autocomplete="off" :spellcheck="false"
+                 :aria-label="t('第 {n} 路', { n: i + 1 })" :placeholder="defaultPortQr(linkName, i + 1)"
+                 :disabled="!qrEditable" @input="qrEdited">
+        </label>
+        <p v-if="portQrCount === 5" class="note">{{ t('保存时保留第 6–10 路的设置，只有与前 5 路重复的码会恢复默认。') }}</p>
+        <button class="go save" :class="saveCls('portQr')" :disabled="!qrEditable || saveOff('portQr')" @click="saveQrs">{{ saveLbl('portQr') }}</button>
+        <p v-if="saveWhy('portQr')" class="save-why" :class="saveTone('portQr')">{{ saveWhy('portQr') }}</p>
+      </template>
+      <button class="ghost" :disabled="qrBusy" @click="reloadQrs">{{ t('重新读取') }}</button>
     </section>
 
     <section v-else-if="page === 'pay'" class="body">
@@ -284,7 +437,8 @@
         <p><small>{{ t('联网') }}</small><b>{{ !payKnown ? '—' : (pay.net ? t('开') : t('关')) }}</b></p>
         <p><small>{{ t('绑定的运营商') }}</small><b class="ver">{{ !payKnown ? '—' : (pay.oper || t('未绑定')) }}</b></p>
       </div>
-      <p class="note">{{ t('离线刷卡和联网由主板上的两个开关决定，改了开关要重新上电。运营商靠刷运营商卡绑定，刷另一家的运营商卡就换绑。') }}</p>
+      <p v-if="can('dipLive')" class="note">{{ t('离线刷卡和联网由主板上的两个开关决定。离线刷卡开关改了要重新上电；联网开关拨了马上生效：关着时充电桩只开蓝牙，打开后只用 WiFi 或 4G 联网、蓝牙关掉。运营商靠刷运营商卡绑定，刷另一家的运营商卡就换绑。') }}</p>
+      <p v-else class="note">{{ t('离线刷卡和联网由主板上的两个开关决定，改了开关要重新上电。运营商靠刷运营商卡绑定，刷另一家的运营商卡就换绑。') }}</p>
       <p class="label">{{ t('收费模型') }}</p>
       <button class="card device" :class="{ picked: payModel === 1 }" :disabled="payBusy || !payKnown" @click="payModel = 1">
         <span><strong>{{ t('不退费') }}</strong><small>{{ t('不退费：可以追加刷卡，剩下的钱不退') }}</small></span>
@@ -317,13 +471,13 @@
         <button class="go" @click="confirmPar">{{ t('停止全部充电并切换') }}</button>
         <button @click="cancelPar">{{ t('取消') }}</button>
       </div>
-      <button v-else class="go save" :class="saveCls('par')" :disabled="parBusy || !parKnown || parPick === par.saved || saveOff('par')" @click="savePar">{{ saveLbl('par') }}</button>
+      <button v-else class="go save" :class="saveCls('par')" :disabled="parBusy || !parKnown || parPick === par.saved || !parModes.includes(parPick) || saveOff('par')" @click="savePar">{{ saveLbl('par') }}</button>
       <p v-if="saveWhy('par')" class="save-why" :class="saveTone('par')">{{ saveWhy('par') }}</p>
     </section>
 
     <section v-else-if="page === 'gate'" class="body">
       <div class="card device kind-card">
-        <span><strong>{{ linkShown || 'M01' }}</strong><small>{{ t('摩托车充电桩 M01') }}</small></span>
+        <span><strong>{{ linkShown || model }}</strong><small>{{ t(modelTitle) }}</small></span>
         <em class="ver">{{ linkAddr }}</em>
       </div>
       <p class="note">{{ t('连接这台充电桩需要 6 位管理员密码。通过一次后，这台手机会记住，下次连接自动核对。') }}</p>
@@ -348,6 +502,10 @@
         <span><strong>{{ item.name }}</strong></span>
         <em>{{ lang === item.id ? '✓' : '' }}</em>
       </button>
+    </section>
+
+    <section v-else-if="page === 'skin'" class="body">
+      <SkinPicker :layout-id="layoutId" :model-value="skinId" :t="t" @select-layout="pickLayout" @select="pickSkin" />
     </section>
 
     <section v-else-if="page === 'privacy'" class="body privacy-wrap">
@@ -501,6 +659,8 @@
         </span>
         <input type="checkbox" :checked="ocppOn" @change="setOcppOn($event.target.checked, $event.target)">
       </label>
+      <!-- 3.07（dipLive）：联网开关关着是蓝牙模式，开关和地址只存，打开联网开关后才连。 -->
+      <p v-if="netSave" class="note">{{ t(NET_SAVE_NOTE) }}</p>
       <!-- 3.05：默认系统 / 自定义平台（../ocpp-mode.js）。固件没有 ocppMode 能力：写一句还没有这项选择，
            地址框照旧。默认系统不显示地址框，也不显示默认地址。 -->
       <p class="label">{{ t('OCPP 服务器') }}</p>
@@ -595,6 +755,7 @@
         <input type="checkbox" :checked="lteOn" :disabled="!lteReady || lteBusy" @change="setLteOn($event.target.checked)">
       </label>
       <p v-if="lteNote" class="note">{{ t(lteNote) }}</p>
+      <p v-else-if="netSave" class="note">{{ t(NET_SAVE_NOTE) }}</p>
       <p class="label">{{ t('APN 设置') }}</p>
       <div class="card lte-form">
         <small class="verkey">{{ t('协议') }}</small>
@@ -638,11 +799,16 @@
 
     <section v-else-if="page === 'ota'" class="body">
       <p class="note">{{ t('选择本机上的应用固件。发送前 10 路都会先停充，并在升级过程中暂停 WiFi 和 OCPP。整包 CRC 会先发给充电桩，收完再核对。重启后原来的配置还在。') }}</p>
-      <p class="note">{{ t('只能选摩托车充电桩 M01 的固件（文件里有 M01VER= 标记）') }}</p>
+      <p class="note">{{ t(deviceType === 'm02' ? '请选择带 M02 兼容标记的固件' : '只能选摩托车充电桩 M01 的固件（文件里有 M01VER= 标记）') }}</p>
       <input ref="firmwareInput" class="file" type="file" accept="*/*" @change="onFirmwareFile">
-      <CloudFw kind="m01" :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">
+      <label v-if="j7 === 'pilot'" class="lte-show"><input v-model="pilotDwin" type="checkbox" :disabled="otaBusy"><span>{{ t('我确认这台桩接的是迪文屏') }}</span></label>
+      <p v-if="!j7" class="note warn">{{ t('固件与屏幕类型不匹配，或无法确认屏幕类型') }}</p>
+      <button v-if="otaPanel === 'dwin'" class="ghost" :disabled="otaBusy" @click="pickFirmware">DWIN · {{ t('选择固件文件') }}</button>
+      <template v-if="otaPanel === 'digital'">
+      <CloudFw :kind="deviceType" :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">
         <button class="ghost" @click="pickFirmware">{{ t('选择固件文件') }}</button>
       </CloudFw>
+      </template>
       <div v-if="otaName" class="card">
         <strong>{{ otaName }}</strong>
         <p class="note">{{ t('大小') }} {{ otaSize }} {{ t('字节') }}</p>
@@ -679,6 +845,7 @@
       <p class="note">{{ t(telemetryNote) }}</p>
     </section>
 
+    <template v-if="layoutId === 'classic' || layoutId === 'cockpit' || layoutId === 'fresh' || layoutId === 'biz'">
     <nav v-if="tabBarOn" class="tabbar" role="tablist">
       <button v-for="item in TABS" :key="item.id" class="tab" :class="{ on: page === item.id }"
               role="tab" :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
@@ -693,6 +860,7 @@
         <span>{{ t(item.label) }}</span>
       </button>
     </nav>
+    </template>
   </main>
 </template>
 
@@ -701,6 +869,11 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, 
 import { SAVE_IDLE, SAVE_SILENT, SAVE_TEXT, createSaveBtns, saveClass, saveLabel, saveLocked } from "./save-btn.js";
 import PrivacyPolicy from "../PrivacyPolicy.vue";
 import PinPad from "../PinPad.vue";
+import SkinPicker from "../SkinPicker.vue";
+import { TYPE_LABELS, TYPE_M02 } from "../devtype.js";
+import M01SkinCharge from "../skins/M01SkinCharge.vue";
+import Ac06SkinMenu from "../skins/Ac06SkinMenu.vue";
+import { useSkin } from "../skin.js";
 import { keyFromEvent, pinEdit } from "../pin-pad.js";
 import CloudFw from "../CloudFw.vue";
 import { languages } from "../i18n.js";
@@ -711,10 +884,16 @@ import { h5RevLabel } from "../h5-update.js";
 import { TABS, isTabPage, rootBack, subpageBack, tabBarShown } from "./tabs.js";
 import { IMPORT_MAX_BYTES, PROFILE_KEY, exportFileName, exportText, importText, makeProfile, storedProfileOk } from "./profile-file.js";
 import { createQueue } from "./ble-queue.js";
+import { cancelScan, scanSupported, startScan as startQrScan } from "../qr-scan.js";
+import { defaultPortQr, fillPortQrs, lookupPortQr, normalizePortQrs, portQrSn, readPortQrs,
+  savePortQrs, scannedPort, validatePortQrs } from "./port-qr.js";
 import { applyPushPorts, applyPushPortsX, applySnapPages, createSnapPoller, emptyBoard, freshness, newestAge } from "./port-board.js";
 import { OTA_CHUNK, otaWindowFor, parseDataAck, sendOtaChunks } from "./ota-window.js";
 import { wifiStatusText } from "./wifi-rssi.js";
-import { NET_OFF_NOTE, SCAN_LIMIT_MS, createWifiScan, netSwitchOff, parseApLine, refusedNote } from "./wifi-setup.js";
+import {
+  NET_OFF_NOTE, NET_SAVE_NOTE, SCAN_LIMIT_MS, WIFI_SAVED_NOTE, WIFI_SCAN_SAVE_NOTE, createWifiScan, netSaveOnly, netSwitchOff, parseApLine, scanGate,
+  refusedNote,
+} from "./wifi-setup.js";
 import { WIFI_IP_FIELDS, WIFI_IP_LABELS, blankWifiIp, parseWipLine, readWifiIp, saveWifiIp } from "../wifi-ip.js";
 import { ALIAS_MAX, aliasOf, displayName, loadAliases, setAlias } from "../device-alias.js";
 import {
@@ -730,13 +909,18 @@ import { parseTimeAck, phoneTzMinutes, runTimeSync, zoneRereadDue } from "./time
 import { AUTH_LOCK_SECONDS, authDecide, commandName, isOtaCommand, lockLeft, lockNote, parseAuthLine, pinOk, queueRefused, resendable } from "./auth.js";
 import { DEFAULT_OVER_V, DEFAULT_UNDER_V, SECTIONS, blankBody, cleanProfileName, ocppUrlOk, profilePorts, profileWantsReboot, readPlan, sameSection, sectionSkip, voltageLimitError, writePlan } from "./profile.js";
 import { PAR_SWITCH_TIMEOUT_MS, parSwitchStep, parSwitchText, runParSwitch } from "./par-switch.js";
-import { APP_VERSION, FW_UNKNOWN, compatNotice, fwGiveUp, fwState, isDowngrade, lackNote, sectionLack, supports } from "./fw-compat.js";
+import { APP_VERSION, FW_UNKNOWN, compatNotice, fwGiveUp, fwState, isDowngrade, lackNote, reportedPanel, sectionLack, supports } from "./fw-compat.js";
 import { TOGGLE_ALL, TOGGLE_GAP_MS, newToggleGuard, resetToggleGuard, toggleBlocked, toggleMark, toggleNextMs, toggleRelease, toggleTap } from "../charge-toggle-guard.js";
-import { PARALLEL_MODES, PORT_COUNT, PORTSEL_SECONDS, faultLabel, fmtDuration, fmtIsoClock, fmtKwh, fmtMoney, fmtUnix, fmtWatts, orderCollector, orderPayRows, orderReasonLabel, ordersCommand, parallelLabel, parallelPorts, parseFlt, parseOrder, parseOrderSum, parsePar, parseParSet, parsePay, parsePaySet, parsePlim, parsePort, parsePortAck, parsePorts, parsePortsX, parseSys, payCommand, payModelLabel, pickSsid, plimCommand, plimValue, portAckText, portBusy, portStatus, portsSummary, sameSsid, selectLeft, startLabel, stopLabel } from "./ports.js";
+import { parallelModesFor, plimCountAllowed, plimWriteAllowed, PORT_COUNT, PORTSEL_SECONDS, faultLabel, fmtDuration, fmtIsoClock, fmtKwh, fmtMoney, fmtUnix, fmtWatts, orderCollector, orderPayRows, orderReasonLabel, ordersCommand, parallelLabel, parallelPorts, parseFlt, parseOrder, parseOrderSum, parsePar, parseParSet, parsePay, parsePaySet, parsePlim, parsePort, parsePortAck, parsePorts, parsePortsX, parseSys, payCommand, payModelLabel, pickSsid, plimCommand, plimRange, plimValue, portAckText, portBusy, portStatus, portsSummary, sameSsid, selectLeft, startLabel, stopLabel } from "./ports.js";
 
 /* 合并进 AC06 App 后：语言由外壳（App.vue）统一存在 ac06-lang 里，这里从 props 拿，
  * 在这里选了语言就告诉外壳（set-lang），外壳存下再传回来。 */
-const props = defineProps({ lang: { type: String, default: "en" } });
+const props = defineProps({
+  lang: { type: String, default: "en" },
+  deviceType: { type: String, default: "m01" },
+});
+const model = computed(() => props.deviceType.toUpperCase());
+const modelTitle = computed(() => TYPE_LABELS[props.deviceType]);
 const emit = defineEmits(["exit", "set-lang"]);
 const lang = computed(() => props.lang);
 const currentLangName = computed(() => {
@@ -757,6 +941,27 @@ function leaveLang() {
 function setLang(id) {
   emit("set-lang", id);
   leaveLang();
+}
+const { skinId, layoutId, skin: currentSkin, layout: currentLayout, theme: activeTheme, setSkin: applySkin, setLayout: applyLayout, markChosen } = useSkin();
+const skinSummaryLabel = computed(() => t(currentLayout.value.name) + " · " + t(currentSkin.value.name));
+const skinFrom = ref("charge");
+function openSkin() {
+  skinFrom.value = isTabPage(page.value) ? page.value : "link";
+  if (page.value === "menu") menuPull++;
+  page.value = "skin";
+}
+function leaveSkin() {
+  if (skinFrom.value === "link") page.value = "link";
+  else if (linkReady.value) goTab(skinFrom.value);
+  else page.value = "link";
+}
+function pickSkin(id) {
+  applySkin(id);
+  markChosen();
+}
+function pickLayout(id) {
+  applyLayout(id);
+  markChosen();
 }
 /* 提示可以是一句（中文是翻译的键）加占位符，也可以是 { text, vars }（fw-compat.js 的 lackNote
  * 这样给）。先查 M01 自己的表，没有的再查 AC06 的表（t.js）。 */
@@ -799,13 +1004,16 @@ const fw = ref("—");
 /* 这台桩的固件情况（fw-compat.js）：连上后从 ACK SYS 拿版本和能力位，换一台桩、断开时清掉。
  * 别的代码只问 can("能力名")，不自己比版本号。 */
 const fwInfo = ref(FW_UNKNOWN);
+const pilotDwin = ref(false);
+const j7 = computed(() => reportedPanel(fwInfo.value, props.deviceType));
+const otaPanel = computed(() => j7.value === "pilot" && pilotDwin.value ? "dwin" : j7.value);
 function can(key) {
   return supports(fwInfo.value, key);
 }
 /* 首页和菜单顶上那一行：固件比 App 旧、新、太老、读不到版本。 */
 const compatShown = computed(() => compatNotice(fwInfo.value, APP_VERSION));
 /* 整桩（ACK SYS）、板级故障（FLT）、10 路概况（ACK PORTS）。 */
-const sys = reactive({ busV: null, tempC: null, mains: false });
+const sys = reactive({ busV: null, tempC: null, mains: false, ports: 0 });
 const sysSeen = ref(false);
 const clockIso = ref("");
 const fltNames = ref([]);
@@ -848,7 +1056,7 @@ const parLost = ref("");
 let parAfter = null;
 let parRun = 0;
 const parBusy = ref(false);
-const parModes = PARALLEL_MODES;
+const parModes = computed(() => parallelModesFor(props.deviceType));
 /* 选枪刷卡：选的是哪一路、到什么时候为止、当时这一路是什么状态。 */
 const selPort = ref(0);
 const selUntil = ref(0);
@@ -856,9 +1064,14 @@ let selLetter = "";
 let selArmAt = 0;
 const nowTick = ref(Date.now());
 /* 功率上限（ACK PLIM）。 */
-const plimKnown = ref(false);
-const plimMin = ref(50);
-const plimMax = ref(2000);
+/* 保留桩报的范围，始终按当前机型换算。SYS 在 PLIM 后更正机型也要即时生效。 */
+const plimReport = ref(null);
+const plimBounds = computed(() => plimRange(plimReport.value, props.deviceType));
+const plimMin = computed(() => plimBounds.value.min);
+const plimMax = computed(() => plimBounds.value.max);
+const plimDef = computed(() => plimBounds.value.def);
+const plimKnown = computed(() => !!plimReport.value && plimCountAllowed(plimReport.value.count, props.deviceType)
+  && plimMin.value <= plimMax.value);
 const plimLimits = ref([]);
 const plimInputs = ref(Array(PORT_COUNT).fill(""));
 const plimDirty = ref(false);
@@ -967,11 +1180,12 @@ let wifiClosedOcpp = false;
 let lteClosedBy = "";
 
 const pageTitle = computed(() => {
-  if (page.value === "link") return "摩托车充电桩 M01";
+  if (page.value === "link") return modelTitle.value;
   if (page.value === "authinfo") return "管理员密码";
   if (page.value === "menu") return "充电桩配置";
   if (page.value === "port") return "第 {n} 路";
   if (page.value === "plim") return "功率上限";
+  if (page.value === "portQr") return "屏幕二维码";
   if (page.value === "pay") return "充电规则";
   if (page.value === "par") return "并充";
   if (page.value === "wifi") return "WiFi 配网";
@@ -985,6 +1199,7 @@ const pageTitle = computed(() => {
   if (page.value === "gate") return "管理员密码";
   if (page.value === "privacy") return "隐私协议";
   if (page.value === "lang") return "语言";
+  if (page.value === "skin") return "界面皮肤";
   if (page.value === "orders") return "充电记录";
   if (page.value === "ota") return "固件升级";
   if (page.value === "modver") return "蓝牙WiFi版本";
@@ -1100,6 +1315,7 @@ function bridge() {
 function send(text) {
   const api = bridge();
   if (!api || gone) return;
+  if (text.startsWith("PLIMSET\t") && !plimWriteAllowed(text, plimReport.value, props.deviceType)) return false;
   /* 记下每个命令名最后发出去的那一条：桩回 "ACK <命令名> AUTH" 时知道该补发哪一条。 */
   if (resendable(text)) lastSent[commandName(text)] = String(text);
   api.send(text);
@@ -1223,9 +1439,8 @@ function applyAuthLine(line) {
   const reply = parseAuthLine(line);
   if (!reply) return false;
   /* 核对密码的那条命令是从队列发的（sendAuth）：让它收下应答，队列好往下走。
-   * "ACK <命令名> AUTH" 不交给队列：在等的那条命令留着，重新通过后补发的那一条的应答
-   * 到了它照常收下。 */
-  if (reply.kind !== "need") queue.feed(line);
+   * 被拒的普通命令等补发后的应答。端口码事务则立即结束，不能单独补发。 */
+  if (reply.kind !== "need" || reply.cmd.startsWith("PQR")) queue.feed(line);
   /* 重发过的 AUTH 会回两次：只有还在核对时才处理，不把已经进了别的页面的人拉回首页。 */
   if ((reply.kind === "ok" || reply.kind === "fail") && gateState.value !== "checking") return true;
   const step = authDecide(reply, {
@@ -1333,6 +1548,7 @@ function back() {
   if (wifiJoining.value) return;
   if (page.value === "privacy") goTab("menu");
   else if (page.value === "lang") leaveLang();
+  else if (page.value === "skin") leaveSkin();
   else if (page.value === "gate") {
     gateEnter.value = false;
     bridge().disconnect();
@@ -1504,6 +1720,55 @@ const appVersion = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
  * （「V3.04 · 热更新 r0」）。这一行只显示，点了不检查更新。 */
 const h5RevText = h5RevLabel(h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0));
 const M01_MODULE_VERSION = APP_VERSION;
+const m01MenuGroups = computed(() => [
+  {
+    title: "充电设置",
+    rows: [
+      { id: "plim", title: "功率上限", sub: "每一路单独设置，超限 3 秒停这一路", value: plimBrief.value, run: openPlim },
+      { id: "pay", title: "充电规则", sub: "离线收费模型、充满自停", value: payBrief.value, run: openPay },
+      { id: "par", title: "并充", sub: "把相邻几路并成一路，功率更大", value: parBrief.value, run: openPar },
+      ...(portQrCount.value ? [{ id: "portQr", title: "屏幕二维码", sub: "按端口设置扫码内容",
+        value: t("当前为 {n} 路", { n: portQrCount.value }), run: openPortQr }] : []),
+      { id: "netstop", title: "断网停充", sub: "OCPP 掉线超时后停止充电", value: netStopOn.value ? (t("开") + " " + netStopSec.value + " s") : t("关"), run: openNetStop },
+    ],
+  },
+  {
+    title: "网络与平台",
+    rows: [
+      { id: "wifi", title: "WiFi 配网", sub: "热点", value: wifiOn.value ? t("开") : t("关"), run: openWifi },
+      { id: "lte", title: "4G 设置", sub: "移动网络和 APN", value: lteBrief.value, run: openLte },
+      { id: "ocpp", title: "OCPP 服务器", sub: "平台地址", value: ocppOn.value ? t("开") : t("关"), run: openOcpp },
+      { id: "ocfw", title: "OCPP上报版本号", sub: ocfwText.value || t("跟固件版本相同"), subTranslated: true, value: ocfwOn.value ? t("开") : t("关"), run: openOcfw },
+    ],
+  },
+  {
+    title: "保护与时间",
+    rows: [
+      { id: "cfg", title: "保护设置", sub: "母线过压、欠压", value: "›", run: openCfg },
+      { id: "tz", title: "时区设置", sub: "充电记录和首页的钟点按这个时区", value: tzBrief.value, run: openTz },
+    ],
+  },
+  {
+    title: "维护",
+    rows: [
+      { id: "profiles", title: "一键配置", sub: "保存在手机上，可下发到任意一台同型号充电桩", value: profiles.value.length ? String(profiles.value.length) : "›", run: openProfiles },
+      { id: "ota", title: "固件升级", sub: "选择本机上的应用固件，校验后发给充电桩", value: fw.value, run: openOta },
+      { id: "modver", title: "蓝牙WiFi版本", sub: "蓝牙/WiFi 模组的版本号和固件版本号", value: modverBrief.value, run: openModver },
+      { id: "telemetry", title: "遥测", sub: "遥测串口每秒发送状态", value: telemetry.value ? t("开") : t("关"), run: openTelemetry },
+      { id: "reboot", title: "重启", sub: "正在充电的各路会先停止，然后复位", value: "›", run: openReboot },
+    ],
+  },
+  {
+    title: "关于",
+    rows: [
+      { id: "skin", title: "界面皮肤", sub: "切换这个 App 的配色与外观风格", value: skinSummaryLabel.value, swatch: activeTheme.value.accent, run: openSkin },
+      { id: "rename", title: "设备名称", sub: "只在这台手机上显示，不改充电桩", value: linkShown.value || "›", run: openRename },
+      { id: "authinfo", title: "管理员密码", sub: "连接时核对 6 位管理员密码", value: gateRemembered.value ? t("已记住") : t("未记住"), run: openAuthInfo },
+      { id: "privacy", title: "隐私协议", sub: "", value: "›", run: openPrivacy },
+      { id: "appver", title: "App 版本", sub: t(modelTitle.value) + " · " + verLabel(M01_MODULE_VERSION), subTranslated: true, value: (appVersion ? verLabel(appVersion) : "—") + " · " + t("热更新") + " " + h5RevText, wide: true, run: () => {} },
+    ],
+  },
+]);
 /* 密码页的数字键盘（../PinPad.vue，t460u）：gateInput 还是那一串数字，只是不再由输入框来改。
  * M01 原来就是点「连接」才核对，这里不像 AC06 那样满 6 位自动核对。 */
 function gatePadKey(key) {
@@ -2155,7 +2420,7 @@ function onImportFile(event) {
   }
   const reader = new FileReader();
   reader.onload = () => {
-    const got = importText(String(reader.result || ""), loadProfiles(), newProfileId);
+    const got = importText(String(reader.result || ""), loadProfiles(), newProfileId, props.deviceType);
     if (got.error) {
       profileFileVars.value = got.vars || null;
       profileFileNote.value = got.error;
@@ -2295,7 +2560,13 @@ async function runProfileJob(mode, body, name) {
       profilePercent.value = Math.round(profileDone.value * 100 / SECTIONS.length);
       continue;
     }
-    const plan = mode === "read" ? readPlan(section.key, can) : writePlan(section.key, body, can);
+    if (mode === "write" && section.key === "plim" && !plimKnown.value) {
+      await readPlim();
+      if (run !== profileRunId || page.value !== "profileRun") return;
+    }
+    const plan = mode === "read" ? readPlan(section.key, can)
+      : section.key === "plim" && !plimKnown.value ? { error: "充电桩没有应答，请重新读取" }
+      : writePlan(section.key, body, can, props.deviceType, plimReport.value);
     await pushProfileLog(mode === "read" ? "正在读取{name}" : "正在设置{name}", "run", { name: section.name });
     if (run !== profileRunId || page.value !== "profileRun") return;
     profilePercent.value = Math.round(i * 100 / SECTIONS.length);
@@ -2474,15 +2745,193 @@ function setPortNote(out) {
   portNote.value = out.text;
   portNoteVars.value = out.vars;
 }
-function pollPort() {
-  const port = portSel.value;
+/* 二维码按本次启动的逻辑路数配置。两个 J7 版本可同号，必须看到主板实际报告的能力位。 */
+const portQrCount = computed(() => props.deviceType === TYPE_M02 && fwInfo.value.bits !== null &&
+  can("portQr") && (sys.ports === 5 || sys.ports === 10) ? sys.ports : 0);
+const qrTemplate = ref("");
+const qrInputs = ref([]);
+const qrBusy = ref(false);
+const qrNotice = ref("");
+const qrWarning = ref(false);
+const qrEditable = computed(() => !qrBusy.value && !!portQrCount.value &&
+  qrInputs.value.length === portQrCount.value && gateState.value === "ok");
+let qrRun = 0;
+function clearQrEditor() {
+  qrRun++;
+  qrBusy.value = false;
+  qrInputs.value = [];
+  qrTemplate.value = "";
+  qrNotice.value = "";
+  qrWarning.value = false;
+  saveBtns.reset("portQr");
+}
+watch(page, (now, prev) => {
+  if (prev === "portQr") clearQrEditor();
+}, { flush: "sync" });
+watch([portQrCount, linkReady, gateState, linkName, linkAddr], () => {
+  if (page.value !== "portQr") return;
+  clearQrEditor();
+  if (!portQrCount.value) page.value = "menu";
+  else if (linkReady.value && gateState.value === "ok") reloadQrs();
+}, { flush: "sync" });
+function qrSession() {
+  const run = ++qrRun;
+  const count = portQrCount.value;
+  const active = () => !gone && run === qrRun && page.value === "portQr" &&
+    linkReady.value && gateState.value === "ok" && count && count === portQrCount.value;
+  const request = (cmd, match, ms) => ask(cmd, match, ms, { consume: true, active });
+  return { count, active, request };
+}
+function openPortQr() {
+  if (!portQrCount.value) return;
+  menuPull++;
+  page.value = "portQr";
+  reloadQrs();
+}
+async function reloadQrs() {
+  if (qrBusy.value || !portQrCount.value || gateState.value !== "ok") return;
+  clearQrEditor();
+  const { count, active, request } = qrSession();
+  qrBusy.value = true;
+  qrNotice.value = "正在读取二维码";
+  try {
+    const codes = await readPortQrs(request, count, active);
+    if (!active()) return;
+    qrInputs.value = codes;
+    qrNotice.value = "";
+  } catch {
+    if (active()) {
+      qrWarning.value = true;
+      qrNotice.value = "二维码读取失败，请重试";
+    }
+  } finally {
+    if (active()) qrBusy.value = false;
+  }
+}
+function qrEdited() {
+  qrWarning.value = false;
+  qrNotice.value = "填写后请点保存，充电桩上的二维码才会更新。";
+  saveBtns.reset("portQr");
+}
+function qrError(reason) {
+  if (reason === "duplicate" || reason === "DUP") return "不同端口不能使用相同的二维码";
+  if (reason === "reserved") return "默认格式中的桩编号和端口号必须匹配";
+  return "请检查二维码内容和长度";
+}
+function fillQrs() {
+  if (!qrEditable.value) return;
+  qrEdited();
+  const values = fillPortQrs(qrTemplate.value, linkName.value, portQrCount.value);
+  const invalid = validatePortQrs(values, linkName.value, portQrCount.value);
+  if (invalid) {
+    qrNotice.value = qrError(invalid);
+    qrWarning.value = true;
+    return;
+  }
+  qrInputs.value = values;
+  qrNotice.value = "已填充 {n} 路，请核对后保存";
+}
+function restoreQrs() {
+  if (!qrEditable.value) return;
+  qrTemplate.value = "";
+  qrInputs.value = Array(portQrCount.value).fill("");
+  qrEdited();
+}
+async function saveQrs() {
+  if (!qrEditable.value || !saveBtns.begin("portQr", 90000)) return;
+  const { count, active, request } = qrSession();
+  const invalid = validatePortQrs(qrInputs.value, linkName.value, count);
+  if (invalid) {
+    saveBtns.fail("portQr", "没有保存", qrError(invalid));
+    return;
+  }
+  const values = normalizePortQrs(qrInputs.value, linkName.value);
+  qrBusy.value = true;
+  qrNotice.value = "";
+  try {
+    await savePortQrs(request, count, values, active);
+    if (!active()) return;
+    const saved = await readPortQrs(request, count, active);
+    if (!active()) return;
+    if (saved.length !== count || saved.some((value, i) => value !== values[i])) throw new Error("verify");
+    qrInputs.value = saved;
+    saveBtns.ok("portQr");
+  } catch (e) {
+    if (active()) saveBtns.fail("portQr", "没有保存",
+      e.message === "DUP" ? qrError("DUP") : "二维码保存失败，请重新读取");
+  } finally {
+    if (active()) qrBusy.value = false;
+  }
+}
+
+/* 扫码只打开当前连接上的单路详情。识别用真实广播名，不用用户改过的显示名称。
+ * 离开首页、断开、重新鉴权或换设备后，旧相机和 PORTGET 的结果都作废。 */
+const portScanId = ref("");
+const portScanNote = ref("");
+const scannedPortPrompt = "请核对第 {n} 路，点启动开始充电";
+const showPortScan = computed(() => page.value === "charge" && linkReady.value &&
+  gateState.value === "ok" && scanSupported() && !!portQrSn(linkName.value));
+function clearPortScan() {
+  cancelScan(portScanId.value);
+  portScanId.value = "";
+  portScanNote.value = "";
+}
+watch([page, linkReady, gateState, linkName, linkAddr], clearPortScan, { flush: "sync" });
+watch([page, linkReady, gateState, linkName, linkAddr, j7], () => { pilotDwin.value = false; }, { flush: "sync" });
+onBeforeUnmount(clearPortScan);
+async function scanPort() {
+  if (!showPortScan.value || portScanId.value || !portsSeen.value || portBusyCmd.value) return;
+  portScanNote.value = "";
+  const scan = startQrScan({ labels: {
+    title: t("扫码选择端口"), hint: t("把充电桩屏幕上的二维码放进框里"), cancel: t("取消"),
+    tip: t("若无法扫码，请取消并手动选择端口"),
+  } });
+  portScanId.value = scan.id;
+  const current = () => !gone && showPortScan.value && portScanId.value === scan.id && !portBusyCmd.value;
+  try {
+    const { text, error } = await scan.promise;
+    if (!current() || error === "cancel") return;
+    if (error) {
+      portScanNote.value = "扫码失败，请检查相机权限或手动选择端口";
+      return;
+    }
+    const count = ports.value.length;
+    // 支持自定义码的设备按主板此刻实际显示的内容核对，避免旧码改写后仍能选路。
+    const custom = portQrCount.value;
+    const active = () => current() && custom === portQrCount.value && count === ports.value.length;
+    const port = custom
+      ? (custom === count ? await lookupPortQr((cmd, match, ms) => ask(cmd, match, ms, { consume: true, active }),
+        count, text, active) : 0)
+      : scannedPort(text, linkName.value, count);
+    if (!active()) return;
+    if (!port || (parKnown.value && par.ports !== count)) {
+      portScanNote.value = "请扫描当前充电桩的端口二维码";
+      return;
+    }
+    const info = parsePort(await pollPort(port));
+    if (!current()) return;
+    if (!info) {
+      portScanNote.value = "充电桩没有应答，请再试一次";
+    } else if (ports.value.length !== count || info.port !== port || info.s !== "P" || info.fault !== 0) {
+      portScanNote.value = "该端口当前不可用";
+    } else {
+      openPort(port, info);
+      setPortNote({ text: scannedPortPrompt, vars: { n: port } });
+    }
+  } catch {
+    if (current()) portScanNote.value = "充电桩没有应答，请再试一次";
+  } finally {
+    if (portScanId.value === scan.id) portScanId.value = "";
+  }
+}
+function pollPort(port = portSel.value) {
   if (!port) return null;
   return ask("PORTGET\t" + port, (line) => {
     const got = parsePort(line);
     return got !== null && got.port === port;
   }, 1500);
 }
-function openPort(port) {
+function openPort(port, verified) {
   portSel.value = port;
   if (!portInfo.value || portInfo.value.port !== port) portInfo.value = null;
   portNote.value = "";
@@ -2492,7 +2941,8 @@ function openPort(port) {
   plimOne.value = plimLimits.value[port - 1] ? String(plimLimits.value[port - 1]) : "";
   stopAllAsk.value = false;
   page.value = "port";
-  pollPort();
+  if (verified) applyPortInfo(verified);
+  else pollPort();
   if (!plimKnown.value) readPlim();
 }
 /* 启动和停止之间至少隔 1 秒（../charge-toggle-guard.js），每一路各算各的：点了某一路的启动，
@@ -2751,6 +3201,7 @@ function setParNote(text, vars, warn) {
 }
 /* 保存：先问一次。切换会停掉这台桩上全部的充电（包括别人正在充的）。 */
 function savePar() {
+  if (!parModes.value.includes(parPick.value)) return;
   parAsk.value = true;
   setParNote("切换并充会停止这台桩上全部的充电，包括别人正在充的。确定吗？", null, true);
 }
@@ -2762,7 +3213,7 @@ function cancelPar() {
 const PAR_FAIL_WHY = { timeout: "还有端口没停", link: "蓝牙断开了", rejected: "充电桩不接受", mismatch: "没有切换成功" };
 /* 确认以后：STOP⇥0 → 等各路都停下 → PARSET → 读回核对（par-switch.js），最多 30 秒。 */
 async function confirmPar() {
-  if (!can("parallel")) return;
+  if (!can("parallel") || !parModes.value.includes(parPick.value)) return;
   /* 整个切换最多 30 秒（par-switch.js 自己算），看门狗放在它后面兜底。 */
   if (!saveBtns.begin("par", PAR_SWITCH_TIMEOUT_MS + 15000)) return;
   /* 切换的第一步是全部停止（STOP⇥0）：记一下，1 秒内各路的「启动」不能点。 */
@@ -2846,9 +3297,6 @@ async function checkParAfter() {
 
 /* ------------------------------------------------------------------ 功率上限 */
 function applyPlim(got) {
-  plimKnown.value = true;
-  plimMin.value = got.min;
-  plimMax.value = got.max;
   plimLimits.value = got.limits.slice();
   if (!plimDirty.value) plimInputs.value = got.limits.map((w) => String(w));
   if (page.value === "port" && !plimOneDirty.value &&
@@ -2901,11 +3349,15 @@ async function openPlim() {
 /* 发一条 PLIMSET，返回 portAckText 的结果。成功后桩还会再补一行 ACK PLIM。
  * 那一行占应答队列的一格，满了就被丢掉；丢掉时不能把界面退回保存前的旧值。 */
 async function plimSend(port, watts) {
-  const line = await ask(plimCommand(port, watts), (text) => {
+  const command = plimCommand(port, watts);
+  if (!plimWriteAllowed(command, plimReport.value, props.deviceType)) {
+    return portAckText("PLIMSET", { port, result: "RANGE" }, plimBounds.value);
+  }
+  const line = await ask(command, (text) => {
     const ack = parsePortAck(text);
     return ack !== null && ack.cmd === "PLIMSET";
   }, 3000);
-  return portAckText("PLIMSET", line === null ? null : parsePortAck(line), { min: plimMin.value, max: plimMax.value });
+  return portAckText("PLIMSET", line === null ? null : parsePortAck(line), plimBounds.value);
 }
 function plimBad(id, port) {
   saveBtns.fail(id, "功率上限不对", {
@@ -3041,6 +3493,7 @@ function resetCharge() {
   sys.tempC = null;
   sys.mains = false;
   sysSeen.value = false;
+  sys.ports = 0;
   clockIso.value = "";
   fltNames.value = [];
   snapPoller.reset();
@@ -3055,7 +3508,7 @@ function resetCharge() {
   resetToggle();
   selPort.value = 0;
   selUntil.value = 0;
-  plimKnown.value = false;
+  plimReport.value = null;
   plimLimits.value = [];
   plimInputs.value = Array(PORT_COUNT).fill("");
   plimDirty.value = false;
@@ -3101,8 +3554,15 @@ function resetCharge() {
   rebootNote.value = "";
 }
 
-/* 主板上的联网开关（PAYGET 读到的）关着：WiFi、OCPP、4G 都打不开，规则见 wifi-setup.js。 */
-const netOff = computed(() => netSwitchOff(payKnown.value, pay));
+/* 主板上的联网开关（PAYGET 读到的）关着。老固件：WiFi、OCPP、4G 都打不开（netOff）；3.07.01 起
+ * （dipLive）：拨了马上生效，关着是蓝牙模式，设置只存，打开开关后才联网（netSaveOnly）。规则见 wifi-setup.js。 */
+const netOff = computed(() => netSwitchOff(payKnown.value, pay, can("dipLive")));
+const netSave = computed(() => netSaveOnly(payKnown.value, pay, can("dipLive")));
+function wifiIdleNote() {
+  if (netOff.value) return NET_OFF_NOTE;
+  if (netSave.value) return WIFI_SCAN_SAVE_NOTE;   /* 蓝牙模式：搜索热点照常，只搜索、不连接 */
+  return "这是充电桩里保存的热点。要换热点再点搜索";
+}
 /* 搜索热点：等 APDONE，等不到时 SCAN_LIMIT_MS 后说没收到结果，不一直写"正在搜索"。 */
 const wifiScan = createWifiScan();
 let wifiScanTimer = 0;
@@ -3115,13 +3575,13 @@ function openWifi() {
   aps.value = [];
   wifiScan.reset();
   stopScanTimer();
-  wifiNote.value = netOff.value ? NET_OFF_NOTE : "这是充电桩里保存的热点。要换热点再点搜索";
+  wifiNote.value = wifiIdleNote();
   fetchLine("WIFISWGET", "WIFISW ");
   fetchLine("WCFGGET", "WCFG ");
   readWip();
   if (!payKnown.value) {
     readPay().then(() => {
-      if (page.value === "wifi" && netOff.value) wifiNote.value = NET_OFF_NOTE;
+      if (page.value === "wifi" && (netOff.value || netSave.value)) wifiNote.value = wifiIdleNote();
     });
   }
 }
@@ -3186,13 +3646,15 @@ async function saveWip() {
 }
 function scanWifi() {
   aps.value = [];
-  if (netOff.value) {
+  /* 规则在 wifi-setup.js 的 scanGate：没有 dipLive 的老固件联网开关关着不发（它回 FAIL）；有 dipLive 的
+   * 固件联网开关关着（蓝牙模式）照发，桩只扫描、不连接。1.3.2 以前的固件 WiFi 开关关着时回
+   * ACK WSCAN OK 却不扫（wscanAnytime）：不发，请用户先打开 WiFi 开关。 */
+  const gate = scanGate(netOff.value, wifiOn.value, can("wscanAnytime"));
+  if (gate === "net") {
     wifiNote.value = NET_OFF_NOTE;
     return;
   }
-  /* 1.3.2 以前的固件 WiFi 开关关着时回 ACK WSCAN OK 却不扫（fw-compat.js 的 wscanAnytime）：
-   * 不发，请用户先打开 WiFi 开关。 */
-  if (!wifiOn.value && !can("wscanAnytime")) {
+  if (gate === "scanOff") {
     wifiNote.value = lackNote(fwInfo.value, "wscanAnytime", "scanOff");
     return;
   }
@@ -3484,6 +3946,7 @@ function applyWifiConfig(link, ssid) {
 }
 function applySys(got) {
   sysSeen.value = true;
+  sys.ports = got.ports;
   fw.value = got.fw;
   /* 固件版本和能力位（fw-compat.js）。每秒都来，变了才换，免得界面跟着重算。 */
   const known = fwInfo.value;
@@ -3529,6 +3992,7 @@ function applySnap(pages) {
 }
 function applyPortInfo(got) {
   if (got.error || got.port !== portSel.value) return;
+  if (portNote.value === scannedPortPrompt && (got.s !== "P" || got.fault)) portNote.value = "";
   portInfo.value = got;
   selCheck(got.port, got.s);
   if (!plimOneDirty.value && !plimBusy.value) plimOne.value = String(got.limitW);
@@ -3630,6 +4094,16 @@ function applyAck(line) {
   }
   if (name === "WJOIN") {
     if (!ok) stopWifiJoin(refusedNote(netOff.value, "没有保存成功"));
+    else if (netSave.value && wifiJoining.value) {
+      /* 蓝牙模式（dipLive）：桩只存不连，不等连接结果。 */
+      wifiJoining.value = false;
+      if (wifiJoinTimer) {
+        clearTimeout(wifiJoinTimer);
+        wifiJoinTimer = 0;
+      }
+      saveBtns.ok("wifi", WIFI_SAVED_NOTE);
+      wifiNote.value = NET_SAVE_NOTE;
+    }
     return;
   }
   if (name === "WSCAN") {
@@ -3884,7 +4358,7 @@ function loadFirmwareBytes(fileName, raw) {
     const image = new Uint8Array(size);
     image.set(raw);
     for (let i = raw.length; i < size; i++) image[i] = 0xFF;
-    const typeError = firmwareTypeError("m01", image);
+    const typeError = firmwareTypeError(props.deviceType, image, otaPanel.value);
     otaTypeBad.value = !!typeError;
     if (typeError) {
       otaImage = null;
@@ -3935,7 +4409,16 @@ function cancelDowngrade() {
   otaNote.value = "发送过程中充电桩亮白灯快闪";
 }
 async function beginUpgrade() {
-  if (!otaImage || firmwareTypeError("m01", otaImage)) return;
+  if (!otaImage) return;
+  const typeError = firmwareTypeError(props.deviceType, otaImage, otaPanel.value);
+  if (typeError) {
+    otaTypeBad.value = true;
+    otaNote.value = typeError;
+    otaNoteVars.value = null;
+    otaPhase.value = "";
+    otaImage = null;
+    return;
+  }
   if (!downgradeAccepted && isDowngrade(otaFileVer.value, fw.value)) {
     otaNoteVars.value = { from: verLabel(fw.value), to: verLabel(otaFileVer.value) };
     otaNote.value = "版本从 {from} 降低到 {to}，是否确认降级升级？";
@@ -4071,6 +4554,9 @@ function applyLine(line) {
   if (typeof otaWait === "function" && otaWait(line)) return;
   /* 在等这一行的那条命令先收下。consume 的（一键配置、固件升级的检查）到此为止；
    * 其余的照常往下走，界面跟着更新。 */
+  /* feed 会立即发送下一条排队命令。先更新量程，避免沿用上一份 ACK PLIM 的高上限。 */
+  const plimLine = parsePlim(line);
+  if (plimLine) plimReport.value = { count: plimLine.count, min: plimLine.min, max: plimLine.max };
   if (queue.feed(line)) return;
   /* 3.05 WiFi 的 IP 设置：没人等的 ACK WIP / ACK WIPSET 到此为止。 */
   if (parseWipLine(line) !== null) return;
@@ -4144,7 +4630,6 @@ function applyLine(line) {
     return;
   }
   if (parsePaySet(line) !== null || parseParSet(line) !== null) return;
-  const plimLine = parsePlim(line);
   if (plimLine) {
     applyPlim(plimLine);
     return;
@@ -4331,67 +4816,79 @@ defineExpose({ handle, connect, tryBack });
 </script>
 
 <style>
-/* M01 模块独有的样式（10 路格子、单路详情、功率上限表、订单）。颜色、字号和 AC06 的 App.vue
- * 一样；公共的（卡片、按钮、分组、标签栏）直接用 App.vue 里的全局样式。都挂在 .m01app 下，
- * 不影响 AC06 的页面。 */
-.m01app .note.warn { color: #f0a020; opacity: 1; }
-.m01app .kind-card small { color: #f5c400; }
-.m01app .station { background: #111; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+/* M01 模块独有的样式（10 路智能矩阵、单路仪表、功率上限表、订单），与四套皮肤令牌联动；全部挂在 .m01app 下。 */
+.m01app .note.warn { color: var(--warn, #f0a020); opacity: 1; }
+.m01app .port-scan { display: grid; gap: 6px; margin-bottom: 12px; }
+.m01app .port-scan button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.m01app .port-scan svg { color: var(--accent-text); flex: none; }
+.m01app .kind-card small { color: var(--accent-text, #f5c400); font-weight: 600; }
+.m01app .station { background: var(--surface, #111); border: 1px solid var(--accent-border); border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-hero); }
 .m01app .station-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.m01app .station-head strong { font-size: 18px; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
-.m01app .station-head .fault { align-self: center; flex: none; max-width: 60%; font-size: 13px; padding: 4px 10px; }
-.m01app .station-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.m01app .station-grid p { margin: 0; min-width: 0; }
-.m01app .station small { display: block; color: #f5c400; font-size: 11px; letter-spacing: 0.04em; overflow-wrap: anywhere; }
-.m01app .station b { display: block; margin-top: 3px; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.m01app .station b.warn { color: #ff6b5e; }
+.m01app .station-head strong { font-size: 19px; font-weight: 750; color: var(--text); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.m01app .station-head .fault { align-self: center; flex: none; max-width: 60%; font-size: 12px; padding: 4px 10px; }
+.m01app .station-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.m01app .station-grid p { margin: 0; min-width: 0; padding: 8px 6px; border-radius: 12px; background: var(--surface-2); }
+.m01app .station small { display: block; color: var(--accent-text, #f5c400); font-size: 11px; font-weight: 650; letter-spacing: 0.03em; overflow-wrap: anywhere; }
+.m01app .station b { display: block; margin-top: 4px; font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.m01app .station b.warn { color: var(--danger, #ff6b5e); }
 .m01app .station-line { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
 .m01app .station-line small { flex: none; }
 .m01app .station-line b { margin-top: 0; text-align: end; }
-.m01app .ports { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.m01app .port { text-align: start; background: #111; border: 1px solid #2a2a2a; border-inline-start: 4px solid #555; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.m01app .ports { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.m01app .port { text-align: start; background: var(--surface, #111); border: 1px solid var(--border, #2a2a2a); border-inline-start: 4px solid var(--border-strong, #555); border-radius: 16px; padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; box-shadow: var(--shadow-card); transition: transform 0.1s ease, border-color 0.15s ease; }
+.m01app .port:active { transform: scale(0.985); }
 .m01app .port-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-.m01app .port-top b { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.m01app .port-top em { font-style: normal; font-weight: 700; font-size: 14px; text-align: end; overflow-wrap: anywhere; }
-.m01app .port-ocpp { opacity: 0.5; font-size: 11px; direction: ltr; unicode-bidi: isolate; }
+.m01app .port-top b { font-size: 22px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.m01app .port-top em { font-style: normal; font-weight: 700; font-size: 13px; text-align: end; overflow-wrap: anywhere; }
+.m01app .port-ocpp { color: var(--text-3); font-size: 11px; direction: ltr; unicode-bidi: isolate; }
 .m01app .port-nums { display: flex; flex-direction: column; min-height: 50px; font-variant-numeric: tabular-nums; }
-.m01app .port-nums strong { font-size: 16px; }
-.m01app .port-nums small { opacity: 0.72; font-size: 12px; }
-.m01app .port-btn { margin-top: 6px; border-radius: 10px; padding: 8px 4px; border: 1px solid #f5c400; background: #f5c400; color: #000; font-weight: 700; font-size: 14px; }
-.m01app .port-btn.stop { background: #000; color: #fff; }
+.m01app .port-nums strong { font-size: 16px; font-weight: 750; color: var(--text); }
+.m01app .port-nums small { color: var(--text-2); font-size: 12px; }
+.m01app .port-btn { margin-top: 6px; border-radius: 11px; padding: 8px 4px; border: 1px solid var(--accent, #f5c400); background: var(--accent-grad, #f5c400); color: var(--on-accent, #000); font-weight: 750; font-size: 14px; }
+.m01app .port-btn.stop { background: var(--surface-2, #000); border-color: var(--accent-border, #f5c400); color: var(--text, #fff); }
 .m01app .port-btn:disabled { opacity: 0.35; }
-.m01app .card.picked { border-color: #f5c400; }
-.m01app .port.idle { border-inline-start-color: #3ecf6b; }
-.m01app .port.idle em { color: #3ecf6b; }
-.m01app .port.on { border-inline-start-color: #f5c400; background: #1c1803; }
-.m01app .port.on em { color: #f5c400; }
-.m01app .port.hold { border-inline-start-color: #4aa3ff; }
-.m01app .port.hold em { color: #4aa3ff; }
-.m01app .port.busy { border-inline-start-color: #c9a227; }
-.m01app .port.busy em { color: #c9a227; }
-.m01app .port.off em { color: #9a9a9a; }
-.m01app .port.bad { border-inline-start-color: #ff5a4d; background: #200907; }
-.m01app .port.bad em { color: #ff6b5e; }
-.m01app .port.sel { border-color: #f5c400; }
-.m01app .port-age { color: #f0a020; font-size: 11px; }
+.m01app .card.picked { border-color: var(--accent, #f5c400); background: var(--surface-2); }
+.m01app .port.idle { border-inline-start-color: var(--ok, #3ecf6b); }
+.m01app .port.idle em { color: var(--ok, #3ecf6b); }
+.m01app .port.on { border-inline-start-color: var(--accent, #f5c400); background: var(--accent-soft, #1c1803); }
+.m01app .port.on em { color: var(--accent-text, #f5c400); }
+.m01app .port.hold { border-inline-start-color: var(--info, #4aa3ff); background: var(--info-soft); }
+.m01app .port.hold em { color: var(--info, #4aa3ff); }
+.m01app .port.busy { border-inline-start-color: var(--warn, #c9a227); }
+.m01app .port.busy em { color: var(--warn, #c9a227); }
+.m01app .port.off em { color: var(--text-3, #9a9a9a); }
+.m01app .port.bad { border-inline-start-color: var(--danger, #ff5a4d); background: var(--danger-soft, #200907); }
+.m01app .port.bad em { color: var(--danger, #ff6b5e); }
+.m01app .port.sel { border-color: var(--accent, #f5c400); box-shadow: var(--shadow-hero); }
+.m01app .port-age { color: var(--warn, #f0a020); font-size: 11px; }
 .m01app .port.aging .port-nums { opacity: 0.65; }
 .m01app .port.stale .port-nums, .m01app .port.stale .port-top em { opacity: 0.4; }
-.m01app .port-state { background: #111; border-radius: 16px; padding: 14px 16px; border-inline-start: 6px solid #555; }
-.m01app .port-state strong { display: block; font-size: 34px; line-height: 1.1; font-weight: 720; }
-.m01app .port-state small { display: block; margin-top: 4px; opacity: 0.55; direction: ltr; unicode-bidi: isolate; }
-.m01app .port-state.idle { border-inline-start-color: #3ecf6b; }
-.m01app .port-state.idle strong { color: #3ecf6b; }
-.m01app .port-state.on { border-inline-start-color: #f5c400; }
-.m01app .port-state.on strong { color: #f5c400; }
-.m01app .port-state.hold { border-inline-start-color: #4aa3ff; }
-.m01app .port-state.hold strong { color: #4aa3ff; }
-.m01app .port-state.busy { border-inline-start-color: #c9a227; }
-.m01app .port-state.bad { border-inline-start-color: #ff5a4d; }
-.m01app .port-state.bad strong { color: #ff6b5e; }
+.m01app .port-state { background: var(--surface, #111); border: 1px solid var(--border); border-radius: 18px; padding: 16px; border-inline-start: 6px solid var(--border-strong, #555); box-shadow: var(--shadow-card); }
+.m01app .port-state strong { display: block; font-size: 32px; line-height: 1.1; font-weight: 800; color: var(--text); }
+.m01app .port-state small { display: block; margin-top: 4px; color: var(--text-3); direction: ltr; unicode-bidi: isolate; }
+.m01app .port-state.idle { border-inline-start-color: var(--ok, #3ecf6b); }
+.m01app .port-state.idle strong { color: var(--ok, #3ecf6b); }
+.m01app .port-state.on { border-inline-start-color: var(--accent, #f5c400); background: var(--accent-soft); }
+.m01app .port-state.on strong { color: var(--accent-text, #f5c400); }
+.m01app .port-state.hold { border-inline-start-color: var(--info, #4aa3ff); }
+.m01app .port-state.hold strong { color: var(--info, #4aa3ff); }
+.m01app .port-state.busy { border-inline-start-color: var(--warn, #c9a227); }
+.m01app .port-state.bad { border-inline-start-color: var(--danger, #ff5a4d); background: var(--danger-soft); }
+.m01app .port-state.bad strong { color: var(--danger, #ff6b5e); }
 .m01app .plims { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.m01app .qr-template { display: grid; gap: 10px; min-width: 0; }
+.m01app .qr-template .note { margin: 0; }
+.m01app .qr-head, .m01app .qr-port { display: flex; align-items: center; gap: 10px; }
+.m01app .qr-head { justify-content: space-between; flex-wrap: wrap; }
+.m01app .qr-head small { color: var(--accent-text, #f5c400); font-weight: 650; }
+.m01app .qr-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+.m01app .qr-actions .ghost { padding-inline: 8px; overflow-wrap: anywhere; }
+.m01app .qr-actions .ghost:first-child { border-color: var(--accent); color: var(--accent-text, #f5c400); }
+.m01app .qr-port b { min-width: 2ch; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.m01app .port-qr .field { min-width: 0; padding-inline: 10px; font-size: 16px; text-align: left; }
 .m01app .plim { display: flex; align-items: center; gap: 8px; }
-.m01app .plim b { flex: none; width: 22px; text-align: center; color: #f5c400; font-variant-numeric: tabular-nums; }
+.m01app .plim b { flex: none; width: 22px; text-align: center; color: var(--accent-text, #f5c400); font-weight: 700; font-variant-numeric: tabular-nums; }
 .m01app .plim .field { min-width: 0; padding: 12px 10px; direction: ltr; }
-.m01app .order strong { display: block; margin-bottom: 6px; }
-.m01app .order .due { color: #f5c400; opacity: 1; font-weight: 700; }
+.m01app .order strong { display: block; margin-bottom: 6px; color: var(--text); }
+.m01app .order .due { color: var(--accent-text, #f5c400); opacity: 1; font-weight: 700; }
 </style>

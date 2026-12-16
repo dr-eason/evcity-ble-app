@@ -32,9 +32,11 @@ export const CLOUD_TEXTS = {
   downloading: "正在下载 {p}%",
 };
 
-/* 桩的类型 → 服务器上的项目文件夹。 */
+import { isMotorcycle } from "./devtype.js";
+
+/* M01、M02 使用同一个固件包和 M01/ 目录。 */
 export function cloudDir(kind) {
-  return kind === "m01" ? "M01" : "AC06";
+  return isMotorcycle(kind) ? "M01" : "AC06";
 }
 export function cloudDirPath(kind) {
   return CLOUD_ROOT + cloudDir(kind) + "/";
@@ -290,7 +292,7 @@ export function cloudProblem(result, kind, what) {
   if (status >= 200 && status < 300) return null;
   if (r.error === "unsupported") return { text: CLOUD_TEXTS.oldShell, vars: null, retry: false };
   if (status === 0 && r.error === "too large" && what === "bin") {
-    return { text: kind === "m01" ? "文件不能超过 200 KB" : "文件不能超过 240 KB", vars: null, retry: false };
+    return { text: isMotorcycle(kind) ? "文件不能超过 200 KB" : "文件不能超过 240 KB", vars: null, retry: false };
   }
   if (status === 0) return { text: CLOUD_TEXTS.offline, vars: null, retry: true };
   if (status === 404 && what === "versions") return { text: CLOUD_TEXTS.none, vars: { m: cloudDir(kind) }, retry: false };

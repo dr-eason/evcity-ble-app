@@ -80,3 +80,19 @@ test("拒收的提示各语言都有", () => {
     }
   }
 });
+
+test("M 系列导入根据当前机型限功率，保留合法小值，兼容不带功率的旧备份", () => {
+  const rec = m01Record("M 系列测试");
+  const load = (type) => m01.importText(m01.exportText([rec], 1), [], newId, type);
+  rec.body.plim = Array(10).fill(1500);
+  rec.body.plim[2] = 650;
+  assert.deepEqual(load("m02").list[0].body.plim, rec.body.plim);
+  assert.ok(load("m01").error);
+  rec.body.plim[9]++;
+  assert.ok(load("m02").error);
+  rec.body.plim = Array(5).fill(3000);
+  assert.ok(load("m02").list);
+  assert.ok(load("m01").error);
+  rec.body.plim = null;
+  assert.ok(load("m01").list && load("m02").list);
+});

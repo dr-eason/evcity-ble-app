@@ -18,9 +18,7 @@ import {
 import { languages, translate } from "../src/i18n.js";
 import { layoutPacks } from "../src/packs-layout.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 
 function put(bytes, offset, value) {
   bytes[offset] = value & 0xff;
@@ -103,7 +101,7 @@ test("对不上就不发，四种组合", () => {
   assert.equal(layoutLabel(2), "L2");
 });
 
-test("数字和固件的分区表一致", () => {
+test("数字和固件的分区表一致", { skip: !hasRepoPath("AC06/config/flash_layout.h") }, () => {
   const l2 = read("AC06/config/flash_layout.h");
   const num = (text, name) => {
     const m = text.match(new RegExp("#define\\s+" + name + "\\s+(0x[0-9A-Fa-f]+|\\d+)u"));

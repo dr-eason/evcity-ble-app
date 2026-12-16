@@ -37,16 +37,27 @@ const cells = computed(() => pinCells(props.value, props.active && !props.disabl
 </script>
 
 <style>
-.pinpad { display: flex; flex-direction: column; gap: 14px; align-items: center; width: 100%; user-select: none; -webkit-user-select: none; }
-.pin-cells { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; max-width: 336px; }
-.pin-cell { display: flex; align-items: center; justify-content: center; height: 50px; background: #111; border: 1px solid #333; border-radius: 12px; font-size: 18px; line-height: 1; color: #fff; }
-.pin-cell.filled { border-color: #666; }
-.pin-cell.on { border-color: #f5c400; box-shadow: 0 0 0 1px #f5c400 inset; }
-.pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 336px; }
-.pin-key { display: flex; align-items: center; justify-content: center; min-height: 60px; padding: 0 4px; background: #161616; border: 1px solid #2a2a2a; border-radius: 16px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.pin-key:active:not(:disabled) { background: #f5c400; border-color: #f5c400; color: #000; }
-.pin-key.word { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
-.pin-key.word, .pin-key.back { background: #000; }
+.pinpad { display: flex; flex-direction: column; gap: 16px; align-items: center; width: 100%; user-select: none; -webkit-user-select: none; }
+.pin-cells { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; max-width: 344px; }
+.pin-cell {
+  display: flex; align-items: center; justify-content: center; height: 52px;
+  background: var(--surface-3, #111); border: 1.5px solid var(--border-strong, #333);
+  border-radius: 14px; font-size: 18px; line-height: 1; color: var(--text, #fff);
+  box-shadow: var(--shadow-card); transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pin-cell.filled { border-color: var(--accent-border, #666); background: var(--surface-2, #181e2c); color: var(--accent-text, #f5c400); }
+.pin-cell.on { border-color: var(--accent, #f5c400); box-shadow: 0 0 0 3px var(--accent-soft, rgba(245, 196, 0, 0.15)); }
+.pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; max-width: 344px; }
+.pin-key {
+  display: flex; align-items: center; justify-content: center; min-height: 60px; padding: 0 4px;
+  background: var(--surface, #161616); border: 1px solid var(--border, #2a2a2a); border-radius: 16px;
+  font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text, #fff);
+  box-shadow: var(--shadow-card); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+.pin-key:active:not(:disabled) { background: var(--accent, #f5c400); border-color: var(--accent, #f5c400); color: var(--on-accent, #000); transform: scale(0.96); }
+.pin-key.word { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.pin-key.word, .pin-key.back { background: var(--surface-2, #181e2c); color: var(--text-2, #b4bccb); }
 @media (max-height: 640px) {
   .pinpad { gap: 10px; }
   .pin-cell { height: 44px; }

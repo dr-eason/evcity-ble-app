@@ -18,9 +18,7 @@ import { parseTimeAck } from "../src/m01/time-sync.js";
 import { languages, translate } from "../src/m01/i18n.js";
 import { tzPacks } from "../src/m01/packs-tz.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
+import { readRepoText as read } from "./helpers/repo-paths.mjs";
 const utc = (y, mo, d, h, mi, s) => Date.UTC(y, mo - 1, d, h, mi, s || 0) / 1000;
 
 test("时间字符串：UTC 秒 + 时区分钟，固定 16 个字符，不显示秒", () => {

@@ -5,6 +5,10 @@
 export const IOT_LANGS = ["en", "fr", "ja", "de", "es", "pt", "ru", "hi", "ar", "bn", "id", "ur"];
 
 export const IOT_ROWS = [
+  ["我确认这台桩接的是数字触摸板",
+    "I confirm this charger has a numeric touch panel", "Je confirme que la borne utilise un pavé tactile numérique", "数字タッチパネルの接続を確認しました", "Diese Ladestation hat ein numerisches Touchpanel",
+    "Confirmo que este cargador tiene panel táctil numérico", "Confirmo que este carregador usa painel tátil numérico", "Подтверждаю подключение цифровой сенсорной панели",
+    "मैं पुष्टि करता हूँ कि इस चार्जर में संख्यात्मक टच पैनल है", "أؤكد أن هذا الشاحن متصل بلوحة لمس رقمية", "আমি নিশ্চিত করেছি যে চার্জারে সংখ্যাসূচক টাচ প্যানেল আছে", "Saya memastikan pengisi daya ini memakai panel sentuh numerik", "میں تصدیق کرتا ہوں کہ اس چارجر میں عددی ٹچ پینل ہے"],
   ["联网充电桩", "Online charger", "Borne connectée", "オンライン充電器", "Online-Ladestation", "Cargador en línea", "Carregador online",
     "Сетевая станция", "ऑनलाइन चार्जर", "شاحن متصل", "অনলাইন চার্জার", "Pengisi daya online", "آن لائن چارجر"],
   ["添加联网充电桩", "Add online charger", "Ajouter une borne connectée", "オンライン充電器を追加", "Online-Ladestation hinzufügen",
@@ -23,19 +27,19 @@ export const IOT_ROWS = [
     "ডিভাইস SN (6 অক্ষর)",
     "SN perangkat (6 karakter)",
     "ڈیوائس SN (6 حروف)"],
-  ["蓝牙名 EVC_ / EVCM_ 后面那 6 位英文字母或数字，不带前缀。例：EVC_A1B2C3 填 A1B2C3",
-    "The 6 letters or digits after EVC_ / EVCM_ in the Bluetooth name, without the prefix. Example: for EVC_A1B2C3 enter A1B2C3",
-    "Les 6 lettres ou chiffres après EVC_ / EVCM_ dans le nom Bluetooth, sans le préfixe. Exemple : pour EVC_A1B2C3, saisissez A1B2C3",
-    "Bluetooth 名の EVC_ / EVCM_ の後ろの英数字 6 桁で、接頭辞は付けません。例：EVC_A1B2C3 なら A1B2C3",
-    "Die 6 Buchstaben oder Ziffern nach EVC_ / EVCM_ im Bluetooth-Namen, ohne Präfix. Beispiel: bei EVC_A1B2C3 A1B2C3 eingeben",
-    "Las 6 letras o números después de EVC_ / EVCM_ en el nombre Bluetooth, sin el prefijo. Ejemplo: para EVC_A1B2C3 escriba A1B2C3",
-    "As 6 letras ou números depois de EVC_ / EVCM_ no nome Bluetooth, sem o prefixo. Exemplo: para EVC_A1B2C3 digite A1B2C3",
-    "6 букв или цифр после EVC_ / EVCM_ в имени Bluetooth, без префикса. Пример: для EVC_A1B2C3 введите A1B2C3",
-    "ब्लूटूथ नाम में EVC_ / EVCM_ के बाद के 6 अक्षर या अंक, उपसर्ग के बिना। उदाहरण: EVC_A1B2C3 के लिए A1B2C3 भरें",
-    "الخانات الست (حروف أو أرقام) بعد EVC_ / EVCM_ في اسم البلوتوث، بدون البادئة. مثال: للاسم EVC_A1B2C3 أدخل A1B2C3",
-    "ব্লুটুথ নামে EVC_ / EVCM_ এর পরের 6টি অক্ষর বা সংখ্যা, উপসর্গ ছাড়া। উদাহরণ: EVC_A1B2C3 হলে A1B2C3 লিখুন",
-    "6 huruf atau angka setelah EVC_ / EVCM_ pada nama Bluetooth, tanpa awalan. Contoh: untuk EVC_A1B2C3 isi A1B2C3",
-    "بلوٹوتھ نام میں EVC_ / EVCM_ کے بعد والے 6 حروف یا ہندسے، سابقے کے بغیر۔ مثال: EVC_A1B2C3 کے لیے A1B2C3 لکھیں"],
+  ["蓝牙名 EVC_ / EVCM_ / EVCM02_ 后面那 6 位英文字母或数字，不带前缀。例：EVC_A1B2C3 填 A1B2C3",
+    "The 6 letters or digits after EVC_ / EVCM_ / EVCM02_ in the Bluetooth name, without the prefix. Example: for EVC_A1B2C3 enter A1B2C3",
+    "Les 6 lettres ou chiffres après EVC_ / EVCM_ / EVCM02_ dans le nom Bluetooth, sans le préfixe. Exemple : pour EVC_A1B2C3, saisissez A1B2C3",
+    "Bluetooth 名の EVC_ / EVCM_ / EVCM02_ の後ろの英数字 6 桁で、接頭辞は付けません。例：EVC_A1B2C3 なら A1B2C3",
+    "Die 6 Buchstaben oder Ziffern nach EVC_ / EVCM_ / EVCM02_ im Bluetooth-Namen, ohne Präfix. Beispiel: bei EVC_A1B2C3 A1B2C3 eingeben",
+    "Las 6 letras o números después de EVC_ / EVCM_ / EVCM02_ en el nombre Bluetooth, sin el prefijo. Ejemplo: para EVC_A1B2C3 escriba A1B2C3",
+    "As 6 letras ou números depois de EVC_ / EVCM_ / EVCM02_ no nome Bluetooth, sem o prefixo. Exemplo: para EVC_A1B2C3 digite A1B2C3",
+    "6 букв или цифр после EVC_ / EVCM_ / EVCM02_ в имени Bluetooth, без префикса. Пример: для EVC_A1B2C3 введите A1B2C3",
+    "ब्लूटूथ नाम में EVC_ / EVCM_ / EVCM02_ के बाद के 6 अक्षर या अंक, उपसर्ग के बिना। उदाहरण: EVC_A1B2C3 के लिए A1B2C3 भरें",
+    "الخانات الست (حروف أو أرقام) بعد EVC_ / EVCM_ / EVCM02_ في اسم البلوتوث، بدون البادئة. مثال: للاسم EVC_A1B2C3 أدخل A1B2C3",
+    "ব্লুটুথ নামে EVC_ / EVCM_ / EVCM02_ এর পরের 6টি অক্ষর বা সংখ্যা, উপসর্গ ছাড়া। উদাহরণ: EVC_A1B2C3 হলে A1B2C3 লিখুন",
+    "6 huruf atau angka setelah EVC_ / EVCM_ / EVCM02_ pada nama Bluetooth, tanpa awalan. Contoh: untuk EVC_A1B2C3 isi A1B2C3",
+    "بلوٹوتھ نام میں EVC_ / EVCM_ / EVCM02_ کے بعد والے 6 حروف یا ہندسے، سابقے کے بغیر۔ مثال: EVC_A1B2C3 کے لیے A1B2C3 لکھیں"],
   ["添加后通过服务器查看和控制，不用蓝牙",
     "After adding, it is viewed and controlled through the server, without Bluetooth",
     "Ensuite, la borne est consultée et pilotée via le serveur, sans Bluetooth",
@@ -50,19 +54,19 @@ export const IOT_ROWS = [
     "Setelah ditambahkan, dilihat dan dikendalikan lewat server tanpa Bluetooth",
     "شامل کرنے کے بعد اسے سرور سے دیکھا اور چلایا جاتا ہے، بلوٹوتھ کے بغیر"],
   ["添加", "Add", "Ajouter", "追加", "Hinzufügen", "Añadir", "Adicionar", "Добавить", "जोड़ें", "إضافة", "যোগ করুন", "Tambah", "شامل کریں"],
-  ["SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_",
-    "Invalid SN: it must be exactly 6 letters or digits, without EVC_ / EVCM_",
-    "SN incorrect : il faut exactement 6 lettres ou chiffres, sans EVC_ / EVCM_",
-    "SN が正しくありません：英数字ちょうど 6 桁で、EVC_ / EVCM_ は付けません",
-    "Ungültige SN: genau 6 Buchstaben oder Ziffern, ohne EVC_ / EVCM_",
-    "SN no válido: debe tener exactamente 6 letras o números, sin EVC_ / EVCM_",
-    "SN inválido: deve ter exatamente 6 letras ou números, sem EVC_ / EVCM_",
-    "Неверный SN: нужно ровно 6 букв или цифр, без EVC_ / EVCM_",
-    "SN गलत है: ठीक 6 अक्षर या अंक होने चाहिए, EVC_ / EVCM_ के बिना",
-    "الرقم SN غير صحيح: يجب أن يكون 6 حروف أو أرقام بالضبط، بدون EVC_ / EVCM_",
-    "SN ঠিক নয়: ঠিক 6টি অক্ষর বা সংখ্যা হতে হবে, EVC_ / EVCM_ ছাড়া",
-    "SN tidak valid: harus tepat 6 huruf atau angka, tanpa EVC_ / EVCM_",
-    "SN درست نہیں: ٹھیک 6 حروف یا ہندسے ہونے چاہییں، EVC_ / EVCM_ کے بغیر"],
+  ["SN 不对：要正好 6 位英文字母或数字，不带 EVC_ / EVCM_ / EVCM02_",
+    "Invalid SN: it must be exactly 6 letters or digits, without EVC_ / EVCM_ / EVCM02_",
+    "SN incorrect : il faut exactement 6 lettres ou chiffres, sans EVC_ / EVCM_ / EVCM02_",
+    "SN が正しくありません：英数字ちょうど 6 桁で、EVC_ / EVCM_ / EVCM02_ は付けません",
+    "Ungültige SN: genau 6 Buchstaben oder Ziffern, ohne EVC_ / EVCM_ / EVCM02_",
+    "SN no válido: debe tener exactamente 6 letras o números, sin EVC_ / EVCM_ / EVCM02_",
+    "SN inválido: deve ter exatamente 6 letras ou números, sem EVC_ / EVCM_ / EVCM02_",
+    "Неверный SN: нужно ровно 6 букв или цифр, без EVC_ / EVCM_ / EVCM02_",
+    "SN गलत है: ठीक 6 अक्षर या अंक होने चाहिए, EVC_ / EVCM_ / EVCM02_ के बिना",
+    "الرقم SN غير صحيح: يجب أن يكون 6 حروف أو أرقام بالضبط، بدون EVC_ / EVCM_ / EVCM02_",
+    "SN ঠিক নয়: ঠিক 6টি অক্ষর বা সংখ্যা হতে হবে, EVC_ / EVCM_ / EVCM02_ ছাড়া",
+    "SN tidak valid: harus tepat 6 huruf atau angka, tanpa EVC_ / EVCM_ / EVCM02_",
+    "SN درست نہیں: ٹھیک 6 حروف یا ہندسے ہونے چاہییں، EVC_ / EVCM_ / EVCM02_ کے بغیر"],
   ["这个 SN 已经在列表里", "This SN is already in the list", "Ce SN est déjà dans la liste", "この SN はすでに一覧にあります",
     "Diese SN ist schon in der Liste", "Este SN ya está en la lista", "Este SN já está na lista", "Этот SN уже есть в списке",
     "यह SN पहले से सूची में है", "هذا الرقم SN موجود في القائمة", "এই SN আগে থেকেই তালিকায় আছে", "SN ini sudah ada di daftar",
@@ -580,8 +584,12 @@ export const IOT_ROWS = [
     "Pengisi daya ini tidak ada di daftar", "یہ چارجر فہرست میں نہیں ہے"],
 ];
 
-export const IOT_KEYS = IOT_ROWS.map((row) => row[0]);
+/* 两个 M 系列机型的名称使用同一套译文。 */
+for (const row of IOT_ROWS.filter(([key]) => key === "摩托车桩 M01")) {
+  IOT_ROWS.push(row.map((text) => text.replace(/M01/g, "M02")));
+}
 
+export const IOT_KEYS = IOT_ROWS.map((row) => row[0]);
 export const iotPacks = {};
 IOT_LANGS.forEach((lang, i) => {
   iotPacks[lang] = {};

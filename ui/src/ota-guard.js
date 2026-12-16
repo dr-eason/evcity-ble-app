@@ -12,6 +12,38 @@
  * 桩那边（新固件）还会再查一遍：蓝牙不对回 ACK OTAEND FAIL MODEL，OCPP 报 InstallationFailed。
  * 分区布局（fw-layout.js）、大小、向量表这些原来的检查照旧，在这之后。主机测试在 test/ota-guard.test.mjs。 */
 
+import { TYPE_M02 } from "./devtype.js";
+
+/* 与 M01/app/inc/fw_id.h 和 ota.c 一致。M02 还要求 0x130 起的兼容标记及取反值。 */
+export const FW_M02_OFFSET = 0x130;
+export const FW_M02_COMPAT = 0x0032304d;
+export const FW_DIGITAL = 0x0232304d;
+
+/* 老联调包两种 J7 用了同一个兼容字。新版迪文屏在 FWID 指向的版本串末尾再写入 J7DW。 */
+export function imagePanel(bytes) {
+  const id = fwIdOf(bytes);
+  if (firmwareKind(bytes) !== "m01") return "";
+  if (bytes.length < FW_M02_OFFSET + 8) return "legacy";
+  const mark = u32(bytes, FW_M02_OFFSET);
+  const inverse = u32(bytes, FW_M02_OFFSET + 4);
+  if (!id.present) {
+    return (mark & 0xffffff) === FW_M02_COMPAT || (~inverse & 0xffffff) === FW_M02_COMPAT ? "" : "legacy";
+  }
+  const legacy = mark === inverse && (mark === 0 || mark === 0xffffffff);
+  if (!id.ok || (!legacy && inverse !== ((~mark) >>> 0))) return "";
+  if (!legacy && mark !== FW_DIGITAL && mark !== FW_M02_COMPAT) return "";
+  const off = u32(bytes, FW_ID_OFFSET + 12) - FW_ID_LINK_BASE.m01;
+  for (let i = off + FILE_MARKS.m01.length; i < off + 32 && i + 4 < bytes.length; i++) {
+    if (bytes[i]) continue;
+    const dwin = u32(bytes, i + 1) === 0x5744374a;
+    if (legacy) return dwin ? "" : "legacy";
+    if (mark === FW_DIGITAL) return dwin ? "" : "digital";
+    return dwin ? "dwin" : "";
+  }
+  return "";
+}
+export const PANEL_ERROR = "固件与屏幕类型不匹配，或无法确认屏幕类型";
+
 export const FILE_MARKS = {
   ac06: "AC06VER=",
   m01: "M01VER=",
@@ -73,10 +105,23 @@ export function firmwareKind(bytes) {
 }
 
 /* 这个文件能不能发给 type 这种桩。能发返回 ""，不能返回提示（中文是翻译的键）。 */
-export function firmwareTypeError(type, bytes) {
+export function firmwareTypeError(type, bytes, panel = "digital") {
   const id = fwIdOf(bytes);
   if (id.present && !id.ok) return "文件里的固件型号块坏了，不是能用的充电桩固件";
   const kind = firmwareKind(bytes);
+  if (type === TYPE_M02) {
+    if (kind === "ac06") return "这是汽车充电桩 AC06 的固件，不能升级到摩托车充电桩 M02";
+    const target = imagePanel(bytes);
+    if (!target || target === "legacy") {
+      return "固件缺少有效的 M02 兼容标记，请选择支持 M02 的固件";
+    }
+    return target === panel ? "" : PANEL_ERROR;
+  }
+  if (type === "m01" && kind === type) {
+    const target = imagePanel(bytes);
+    if (panel === "digital" && target === "legacy") return "";
+    return target && panel === target ? "" : PANEL_ERROR;
+  }
   if (kind === type) return "";
   if (type === "ac06" && kind === "m01") return "这是摩托车充电桩 M01 的固件，不能升级到汽车充电桩 AC06";
   if (type === "m01" && kind === "ac06") return "这是汽车充电桩 AC06 的固件，不能升级到摩托车充电桩 M01";

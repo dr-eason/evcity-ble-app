@@ -31,10 +31,13 @@ export function createQueue(io) {
     if (current || !waiting.length) return;
     const job = waiting.shift();
     current = job;
+    // 多步操作可能在等待前一条应答时已取消，发送前再检查一次。
+    if (job.active && !job.active()) return finish(null);
     job.timer = setTimer(() => {
       if (current === job) finish(null);
     }, job.ms);
-    io.send(job.command);
+    /* 排队时机型可能改变。发送层明确拒绝的命令不等设备应答。 */
+    if (io.send(job.command) === false && current === job) finish(null);
   }
 
   return {
@@ -45,6 +48,7 @@ export function createQueue(io) {
           accept,
           ms: ms > 0 ? ms : 2000,
           consume: !!(opts && opts.consume),
+          active: opts && opts.active,
           resolve,
           timer: 0,
         });

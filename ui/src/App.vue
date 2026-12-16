@@ -1,18 +1,33 @@
 <template>
   <!-- 合并后（AC06 + M01）：扫描页、语言、隐私协议、按类型分模块都在这里。点了 M01 的桩就换成
        m01/M01App.vue（按 AC06 的样子重做的 M01 页面）；其余页面还是 AC06 原来的。 -->
-  <M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" @exit="onM01Exit" @set-lang="storeLang" />
+  <M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" :device-type="motorType" @exit="onM01Exit" @set-lang="storeLang" />
   <main v-else class="app" :class="{ 'privacy-page': page === 'privacy', 'scan-page': page === 'scan', tabbed: tabBarOn }">
     <header class="top">
       <div>
         <svg class="logo" viewBox="0 0 108 28" width="108" height="28" aria-label="EVCITY">
-          <text x="0" y="20" fill="#f5c400" font-size="22" font-weight="700" font-family="sans-serif">EVCITY</text>
-          <rect x="0" y="25" width="28" height="2" fill="#f5c400"/>
+          <text x="0" y="20" fill="var(--accent, #f5c400)" font-size="22" font-weight="800" font-family="sans-serif">EVCITY</text>
+          <rect x="0" y="25" width="32" height="2.5" rx="1.25" fill="var(--accent, #f5c400)"/>
         </svg>
         <p class="sub">{{ t(pageTitle) }}</p>
         <p v-if="page !== 'scan' && faultText" class="fault on">{{ t(faultText) }}</p>
       </div>
-      <button v-if="page === 'scan' || isTabPage(page)" class="lang" @click="openLang">{{ currentLangName }}</button>
+      <div v-if="page === 'scan' || isTabPage(page)" class="top-acts">
+        <button type="button" class="skin-btn" :aria-label="t('界面皮肤')" :title="t('界面皮肤')" @click="openSkin">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                  d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+            <circle cx="8" cy="10" r="1.25" fill="currentColor"/>
+            <circle cx="11.5" cy="7.5" r="1.25" fill="currentColor"/>
+            <circle cx="15.5" cy="9" r="1.25" fill="currentColor"/>
+          </svg>
+        </button>
+        <button v-if="page === 'scan' || isTabPage(page)" class="lang" @click="openLang">{{ currentLangName }}</button>
+      </div>
+      <!-- 首次启动强制先选皮肤时，顶栏右上只提供语言切换，不显示「返回」跳过引导。 -->
+      <div v-else-if="page === 'skin' && firstSkinPick" class="top-acts">
+        <button class="lang" @click="openLang">{{ currentLangName }}</button>
+      </div>
       <!-- t442u：联网充电桩页右上是「返回」，旁边一颗金色齿轮进设置子页（远程升级）。齿轮和底部标签栏「设置」同一个图形。 -->
       <div v-else-if="page === 'iot'" class="top-acts">
         <button class="top-gear" :aria-label="t('设置')" :title="t('设置')" @click="openIotSet">
@@ -25,8 +40,96 @@
       <button v-else class="text" @click="back">{{ t('返回') }}</button>
     </header>
 
+    <!-- 极简触控（nordic）：顶部分段胶囊切换器取代底部标签栏 -->
+    <nav v-if="tabBarOn && layoutId === 'nordic'" class="nordic-seg" role="tablist">
+      <button v-for="item in TABS" :key="'nd-' + item.id" type="button" class="nordic-seg-btn"
+              :class="{ on: page === item.id }" role="tab"
+              :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
+        {{ t(item.label) }}
+      </button>
+    </nav>
+
+    <!-- 机械拟物（retro）：顶部带发光 LED 灯珠的实体机械琴键栏 -->
+    <nav v-if="tabBarOn && layoutId === 'retro'" class="retro-keys" role="tablist">
+      <button v-for="item in TABS" :key="'rt-' + item.id" type="button" class="retro-key"
+              :class="{ on: page === item.id }" role="tab"
+              :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
+        <i class="retro-led" aria-hidden="true"></i>
+        <span>{{ t(item.label) }}</span>
+      </button>
+    </nav>
+
+    <!-- 萌趣可爱（cute）：右侧糖果气泡悬浮导航坞 -->
+    <aside v-if="tabBarOn && layoutId === 'cute'" class="bento-dock">
+      <button v-for="item in TABS" :key="'bt-' + item.id" type="button" class="bento-dock-btn"
+              :class="{ on: page === item.id }" @click="goTab(item.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="item.id === 'charge'" fill="currentColor" d="M13.2 2 4.5 13.4h6.2L9.8 22l8.7-11.4h-6.2L13.2 2z"/>
+          <g v-else-if="item.id === 'sched'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="5" width="17" height="15.5" rx="3"/>
+            <path d="M3.5 10h17M8 3v4M16 3v4M12 13v3.2l2.2 1.4"/>
+          </g>
+          <path v-else fill="currentColor" d="M19.4 13.4a7.8 7.8 0 0 0 .1-1.4 7.8 7.8 0 0 0-.1-1.4l2-1.6-2-3.4-2.4 1a7.2 7.2 0 0 0-1.2-.7L15.2 3h-6.4L8.2 6a7.2 7.2 0 0 0-1.2.7l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1a7.2 7.2 0 0 0 1.2.7L8.8 21h6.4l.6-2.9a7.2 7.2 0 0 0 1.2-.7l2.4 1 2-3.4-2-1.6zM12 15.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4z"/>
+        </svg>
+        <span>{{ t(item.label) }}</span>
+      </button>
+      <span class="bento-dock-sep" aria-hidden="true"></span>
+      <button type="button" class="bento-dock-btn" @click="openSkin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+        </svg>
+        <span>{{ t('皮肤') }}</span>
+      </button>
+    </aside>
+
+    <!-- 极客矩阵（matrix）：左侧竖向操控导轨 -->
+    <aside v-if="tabBarOn && layoutId === 'matrix'" class="matrix-rail">
+      <span class="matrix-rail-brand" dir="ltr">EVC//AC</span>
+      <button v-for="item in TABS" :key="'mx-' + item.id" type="button" class="matrix-rail-btn"
+              :class="{ on: page === item.id }" @click="goTab(item.id)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="item.id === 'charge'" fill="currentColor" d="M13.2 2 4.5 13.4h6.2L9.8 22l8.7-11.4h-6.2L13.2 2z"/>
+          <g v-else-if="item.id === 'sched'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3.5" y="5" width="17" height="15.5" rx="3"/>
+            <path d="M3.5 10h17M8 3v4M16 3v4M12 13v3.2l2.2 1.4"/>
+          </g>
+          <path v-else fill="currentColor" d="M19.4 13.4a7.8 7.8 0 0 0 .1-1.4 7.8 7.8 0 0 0-.1-1.4l2-1.6-2-3.4-2.4 1a7.2 7.2 0 0 0-1.2-.7L15.2 3h-6.4L8.2 6a7.2 7.2 0 0 0-1.2.7l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-1a7.2 7.2 0 0 0 1.2.7L8.8 21h6.4l.6-2.9a7.2 7.2 0 0 0 1.2-.7l2.4 1 2-3.4-2-1.6zM12 15.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4z"/>
+        </svg>
+        <span>{{ t(item.label) }}</span>
+      </button>
+      <span class="matrix-rail-spacer"></span>
+      <button type="button" class="matrix-rail-btn" @click="openSkin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"
+                d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1-2-2 2 2 0 0 1 2-2h3a4 4 0 0 0 4-4c0-2.8-3.1-5-7-5z"/>
+        </svg>
+        <span>{{ t('皮肤') }}</span>
+      </button>
+      <button type="button" class="matrix-rail-btn exit" @click="disconnect">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/>
+        </svg>
+        <span>{{ t('断开') }}</span>
+      </button>
+    </aside>
+
+    <Ac06SkinScan v-if="layoutId !== 'classic' && page === 'scan'"
+                  :layout="layoutId" :scanning="scanning" :note="note" :scan-warn="scanWarn"
+                  :iot-rows="iotRows" :scan-rows="scanRows" :devices-count="devices.length"
+                  :shown-name="shownName" :type-labels="TYPE_LABELS"
+                  :app-version-short="appVersionShort" :h5-rev-text="h5RevText" :t="t"
+                  @scan="scan" @hold="scanHold" @release="scanRelease" @connect="connect"
+                  @iot-tap="iotTap" @iot-down="iotPressStart" @iot-move="iotPressMove" @iot-up="iotPressUp"
+                  @iot-add="openIotAdd" @restart="restartApp" @privacy="openPrivacy('scan')"
+                  @check-update="checkAppUpdate" />
+
+    <template v-else-if="page === 'scan'">
     <section v-if="page === 'scan'" class="body scan">
-      <p class="note">{{ t(note) }}</p>
+      <div class="scan-head">
+        <span v-if="scanning" class="radar-dot" aria-hidden="true"></span>
+        <p class="note">{{ t(note) }}</p>
+      </div>
       <p v-if="scanWarn" class="note warn">{{ t(scanWarn) }}</p>
       <!-- t441u：只有一个列表、一个滚动区（.scan-list）。联网充电桩（AC-69，iot.js：手动添加的 6 位 SN，走 IOT 接口，
            不走蓝牙，点开是 IotPile.vue）排在最上面，蓝牙扫到的桩接在下面，两种卡同一套 card device pile 样式；
@@ -42,7 +145,7 @@
           <svg class="pile-mark" viewBox="0 0 240 320" aria-hidden="true">
             <g fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="54" y="22" width="132" height="248" rx="32"/>
-              <rect x="97" y="48" width="46" height="14" rx="7" fill="#f5c400" stroke="none"/>
+              <rect x="97" y="48" width="46" height="14" rx="7" fill="var(--accent, #f5c400)" stroke="none"/>
               <path d="M78 140 a60 60 0 0 1 84 0"/>
               <path d="M94 160 a36 36 0 0 1 52 0"/>
               <circle cx="120" cy="184" r="7" fill="currentColor" stroke="none"/>
@@ -59,10 +162,10 @@
           <em class="iot-badge" :class="'iot-' + item.kind">{{ t(item.badge) }}</em>
         </button>
         <button v-for="item in scanRows" :key="item.addr" class="card device pile" :class="'kind-' + item.type" @click="connect(item)">
-          <svg v-if="item.type === 'm01'" class="pile-mark" viewBox="0 0 240 320" aria-hidden="true">
+          <svg v-if="isMotorcycle(item.type)" class="pile-mark" viewBox="0 0 240 320" aria-hidden="true">
             <g fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="30" y="22" width="180" height="248" rx="28"/>
-              <rect x="97" y="46" width="46" height="14" rx="7" fill="#f5c400" stroke="none"/>
+              <rect x="97" y="46" width="46" height="14" rx="7" fill="var(--accent, #f5c400)" stroke="none"/>
               <circle v-for="n in 10" :key="n" :cx="((n - 1) % 2) ? 158 : 82" :cy="96 + Math.floor((n - 1) / 2) * 34" r="11"/>
               <path d="M98 270 v34"/>
               <path d="M142 270 v34"/>
@@ -71,7 +174,7 @@
           <svg v-else class="pile-mark" viewBox="0 0 240 320" aria-hidden="true">
             <g fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
               <rect x="54" y="22" width="132" height="248" rx="32"/>
-              <rect x="97" y="48" width="46" height="14" rx="7" fill="#f5c400" stroke="none"/>
+              <rect x="97" y="48" width="46" height="14" rx="7" fill="var(--accent, #f5c400)" stroke="none"/>
               <circle cx="120" cy="148" r="30"/>
               <circle cx="120" cy="148" r="16" stroke-width="4.5"/>
               <circle cx="120" cy="142" r="2.2" fill="currentColor" stroke="none"/>
@@ -105,15 +208,16 @@
         <p class="powerby" dir="ltr">Power by EVCITY &amp;&amp; GCSS</p>
       </div>
     </section>
+    </template>
 
     <section v-else-if="page === 'iotadd'" class="body">
-      <!-- t436u：设备 SN 是 6 位（蓝牙名 EVC_ / EVCM_ 后面那 6 位）。用户填什么用什么（只去首尾空白），不剥也不加前缀。
+      <!-- t436u：设备 SN 是 6 位（蓝牙名 EVC_ / EVCM_ / EVCM02_ 后面那 6 位）。用户填什么用什么（只去首尾空白），不剥也不加前缀。
            t439u：填错的提示紧跟输入框；说明拆成两句短的（SN 规则、走服务器），占位字给例子。 -->
       <p class="label">{{ t('设备 SN（6 位）') }}</p>
       <input v-model="iotInput" class="field" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false"
              dir="ltr" placeholder="A1B2C3" @keydown.enter="addIot">
       <p v-if="iotAddWhy" class="note warn">{{ t(iotAddWhy) }}</p>
-      <p class="note">{{ t('蓝牙名 EVC_ / EVCM_ 后面那 6 位英文字母或数字，不带前缀。例：EVC_A1B2C3 填 A1B2C3') }}</p>
+      <p class="note">{{ t('蓝牙名 EVC_ / EVCM_ / EVCM02_ 后面那 6 位英文字母或数字，不带前缀。例：EVC_A1B2C3 填 A1B2C3') }}</p>
       <p class="note">{{ t('添加后通过服务器查看和控制，不用蓝牙') }}</p>
       <button class="go" @click="addIot">{{ t('添加') }}</button>
       <!-- t479u：扫码添加。原生开相机解码（qr-scan.js），扫到的文本按 iot.js 的 extractSn 取 SN，再走和手动添加同一套
@@ -148,9 +252,23 @@
     <IotPile v-else-if="page === 'iot' || page === 'iotset'" :key="iotSn" :sn="iotSn" :t="t"
              :view="page === 'iotset' ? 'settings' : 'main'" @remove="removeIot" />
 
+    <Ac06SkinCharge v-else-if="layoutId !== 'classic' && page === 'charge'"
+                    :layout="layoutId" :state-text="stateText" :fault-text="faultText"
+                    :duration="duration" :power="power" :energy="energy"
+                    :phases="phases" :volts="volts" :amps="amps" :imax="imax" :fw="fw"
+                    :phase-brief="phaseBrief" :clock="clock" :toggle-off="toggleOff" :stop-btn="stopBtn"
+                    :lte-home="lteHome" :lte-home-line="lteHomeLine" :wifi-saved="wifiSaved" :wifi="wifi"
+                    :ocpp-kind="ocppKind" :ocpp-text="ocppText" :sched-label="schedLabel" :note="note"
+                    :app-version-short="appVersionShort" :h5-rev-text="h5RevText" :t="t"
+                    @start="tapStart" @stop="tapStop" @go-sched="goTab('sched')"
+                    @disconnect="disconnect" @check-update="checkAppUpdate"
+                    @open-imax="openImax" @open-phase="openPhase" @open-cfg="openCfg" @open-ota="openOta" />
+
     <section v-else-if="page === 'charge'" class="body">
-      <p class="state">{{ t(stateText) }}</p>
-      <p class="fault" :class="{ on: faultText }">{{ faultText ? t(faultText) : t('无故障') }}</p>
+      <div class="charge-hero">
+        <p class="state">{{ t(stateText) }}</p>
+        <p class="fault" :class="{ on: faultText }">{{ faultText ? t(faultText) : t('无故障') }}</p>
+      </div>
       <div class="times three">
         <div>
           <small>{{ t('已充电') }}</small>
@@ -222,9 +340,17 @@
       </button>
     </section>
 
+    <section v-else-if="page === 'skin'" class="body">
+      <SkinPicker :layout-id="layoutId" :model-value="skinId" :first-launch="firstSkinPick" :t="t"
+                  @select-layout="pickLayout" @select="pickSkin" @confirm="confirmFirstSkin" />
+    </section>
+
     <section v-else-if="page === 'privacy'" class="body privacy-wrap">
       <PrivacyPolicy :lang="lang" />
     </section>
+
+    <Ac06SkinMenu v-else-if="layoutId !== 'classic' && page === 'menu'"
+                  :layout="layoutId" :groups="ac06MenuGroups" :t="t" @disconnect="disconnect" />
 
     <section v-else-if="page === 'menu'" class="body settings">
       <p class="group-title">{{ t('充电设置') }}</p>
@@ -325,6 +451,10 @@
       </div>
       <p class="group-title">{{ t('关于') }}</p>
       <div class="group">
+        <button class="card device" @click="openSkin">
+          <span><strong>{{ t('界面皮肤') }}</strong><small>{{ t('切换这个 App 的配色与外观风格') }}</small></span>
+          <em class="ver"><i class="swatch" :style="{ background: activeTheme.accent }"></i>{{ skinSummaryLabel }}</em>
+        </button>
         <button class="card device" @click="openRename">
           <span><strong>{{ t('设备名称') }}</strong><small>{{ t('只在这台手机上显示，不改充电桩') }}</small></span>
           <em class="alias-name" dir="ltr">{{ linkShownName || '›' }}</em>
@@ -920,6 +1050,7 @@
       <p class="note">{{ t(telemetryNote) }}</p>
     </section>
 
+    <template v-if="layoutId === 'classic' || layoutId === 'cockpit' || layoutId === 'fresh' || layoutId === 'biz'">
     <nav v-if="tabBarOn" class="tabbar" role="tablist">
       <button v-for="item in TABS" :key="item.id" class="tab" :class="{ on: page === item.id }"
               role="tab" :aria-selected="page === item.id ? 'true' : 'false'" @click="goTab(item.id)">
@@ -934,6 +1065,7 @@
         <span>{{ t(item.label) }}</span>
       </button>
     </nav>
+    </template>
     <!-- t479u：联网卡长按后的动作菜单（底部弹出），和删除确认。点灰色背景等于取消。 -->
     <div v-if="page === 'scan' && iotMenu" class="iot-mask" @click.self="iotMaskTap">
       <div class="iot-sheet" role="dialog" aria-modal="true" :aria-label="t('联网充电桩')">
@@ -963,9 +1095,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 import PrivacyPolicy from "./PrivacyPolicy.vue";
 import PinPad from "./PinPad.vue";
+import SkinPicker from "./SkinPicker.vue";
+import Ac06SkinScan from "./skins/Ac06SkinScan.vue";
+import Ac06SkinCharge from "./skins/Ac06SkinCharge.vue";
+import Ac06SkinMenu from "./skins/Ac06SkinMenu.vue";
 import UpdateDialog from "./UpdateDialog.vue";
 import CloudFw from "./CloudFw.vue";
 import IotPile from "./IotPile.vue";
+import { hasChosenSkin, markSkinPending, skinReturn, syncSkinFromStore, useSkin } from "./skin.js";
 import { ALIAS_MAX, aliasOf, displayName, loadAliases, setAlias } from "./device-alias.js";
 import {
   IOT_API_BASE, IOT_LIST_GAP_MS, IOT_NAME_MAX, IOT_POLL_TIMEOUT_MS, addPile, appVisibleNow, createPoller, iotPost, listBadge, loadPiles,
@@ -1012,7 +1149,7 @@ import { appVersionFull, appVersionLabel, resolveAppVersion } from "./app-versio
 import { h5Rev } from "./app-version.js";
 import { h5RevLabel } from "./h5-update.js";
 import M01App from "./m01/M01App.vue";
-import { TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_UNKNOWN, deviceType, needsSwitch, profileFor, rememberType, typeFromStatus } from "./devtype.js";
+import { TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_M02, TYPE_UNKNOWN, deviceType, isKnownType, isMotorcycle, needsSwitch, profileFor, rememberType, typeFromStatus } from "./devtype.js";
 import { firmwareTypeError } from "./ota-guard.js";
 import { qrEmptyHint } from "./scr-qr.js";
 import { RELEASE_MS as SCAN_RELEASE_MS, createScanList } from "./scan-list.js";
@@ -1058,6 +1195,10 @@ function openLang() {
 }
 /* 离开语言页：回到进来时的标签（还连着的话），否则回扫描页。 */
 function leaveLang() {
+  if (firstSkinPick.value) {
+    page.value = "skin";
+    return;
+  }
   const target = langReturn(langFrom.value, linkReady.value);
   if (target === "scan") {
     page.value = "scan";
@@ -1083,8 +1224,50 @@ function t(text, vars) {
   return translate(lang.value, text, vars);
 }
 
+/* 界面皮肤：8 套独立排版交互皮肤 × 每套专属 4 种配色（浅色在前，深色在后），默认超跑座舱 · 熔岩炭黑；首次启动先引导客户选择皮肤。 */
+const { skinId, layoutId, skin: currentSkin, layout: currentLayout, theme: activeTheme, setSkin: applySkin, setLayout: applyLayout, markChosen } = useSkin();
+syncSkinFromStore();
+const firstSkinPick = ref(!hasChosenSkin());
+if (firstSkinPick.value) markSkinPending();
+const skinSummaryLabel = computed(() => t(currentLayout.value.name) + " · " + t(currentSkin.value.name));
+const skinFrom = ref("scan");
+function openSkin() {
+  skinFrom.value = isTabPage(page.value) ? page.value : "scan";
+  if (page.value === "menu") menuPull++;
+  page.value = "skin";
+}
+function leaveSkin() {
+  if (firstSkinPick.value) {
+    confirmFirstSkin();
+    return;
+  }
+  const target = skinReturn(skinFrom.value, linkReady.value, isTabPage);
+  if (target === "scan") {
+    page.value = "scan";
+    startScan();
+  } else {
+    goTab(target);
+  }
+}
+function pickSkin(id) {
+  applySkin(id);
+  if (!firstSkinPick.value) markChosen();
+}
+function pickLayout(id) {
+  applyLayout(id);
+  if (!firstSkinPick.value) markChosen();
+}
+function confirmFirstSkin() {
+  applyLayout(layoutId.value);
+  applySkin(skinId.value);
+  markChosen();
+  firstSkinPick.value = false;
+  page.value = "scan";
+  startScan();
+}
+
 const phases = ["L1", "L2", "L3"];
-const page = ref("scan");
+const page = ref(firstSkinPick.value ? "skin" : "scan");
 const note = ref("准备扫描");
 const scanning = ref(false);
 const devices = ref([]);
@@ -1273,6 +1456,7 @@ const pageTitle = computed(() => {
   if (page.value === "pinedit") return pinFlow.value.kind === "super" ? "修改超级密码" : "修改管理员密码";
   if (page.value === "privacy") return "隐私协议";
   if (page.value === "lang") return "语言";
+  if (page.value === "skin") return firstSkinPick.value ? "欢迎使用 · 请选择皮肤" : "界面皮肤";
   if (page.value === "sched") return "预约充电";
   if (page.value === "orders") return "充电记录";
   if (page.value === "ota") return "固件升级";
@@ -1623,6 +1807,7 @@ let unwatchIotWanted = () => {};
 
 onMounted(() => {
   reloadAliases();
+  syncSkinFromStore();
   iotPiles.value = loadPiles(iotStore());
   const iotWin = typeof window !== "undefined" ? window : null;
   iotAppShown.value = appVisibleNow(iotWin);
@@ -1640,6 +1825,7 @@ onMounted(() => {
  * 记住、断开、交给对的模块重新连。 */
 const mod = ref("");
 const m01Ref = ref(null);
+const motorType = ref(TYPE_M01);  /* M01、M02 复用同一个页面模块，机型独立。 */
 const scanWarn = ref("");
 const typeTick = ref(0);
 /* 扫描列表的先后：见 scan-list.js。手指按在列表上（指针或触摸，滚动时指针会先被取消、触摸还在）
@@ -1686,8 +1872,8 @@ function connect(item) {
   linkAddrTick.value++;
   linkKind = "";
   const type = deviceType(item);
-  if (type === TYPE_M01) {
-    openM01(linkItem, null);
+  if (isMotorcycle(type)) {
+    openM01(linkItem, null, type);
     return;
   }
   if (type === TYPE_UNKNOWN) {
@@ -1697,12 +1883,13 @@ function connect(item) {
   setProfile(TYPE_AC06);
   connectAc06(item);
 }
-async function openM01(item, opts) {
+async function openM01(item, opts, type) {
   scanning.value = false;
   linkItem = item;
   linkAddrTick.value++;
   linkKind = "";
-  setProfile(TYPE_M01);
+  motorType.value = type;
+  setProfile(type);
   mod.value = "m01";
   await nextTick();
   if (m01Ref.value) m01Ref.value.connect(item, opts);
@@ -1732,8 +1919,11 @@ function probe(item) {
 }
 /* 认出类型（手机那一层的 {t:"kind"}，或者这里自己看到的第一行状态）。 */
 function onKind(type) {
-  if (type !== TYPE_AC06 && type !== TYPE_M01) return;
-  if (linkKind || !linkItem) return;
+  if (!isKnownType(type) || !linkItem || switching || settling) return;
+  if (linkKind === type) return;
+  /* 原生壳只报分帧协议。随后完整的 SYS 可以原地更正 M 系列机型，无需重连。 */
+  if (linkKind && !(isMotorcycle(linkKind) && isMotorcycle(type))) return;
+  if (isMotorcycle(type)) motorType.value = type;
   linkKind = type;
   if (rememberType(linkItem.addr, type)) typeTick.value++;
   if (probing) {
@@ -1752,7 +1942,8 @@ function onKind(type) {
 function startSwitch(type, item, opts) {
   if (mod.value !== "m01") quietAc06();
   page.value = "scan";
-  note.value = type === TYPE_M01 ? "这是摩托车充电桩 M01，正在切换" : "这是汽车充电桩 AC06，正在切换";
+  note.value = type === TYPE_M02 ? "这是摩托车充电桩 M02，正在切换"
+    : type === TYPE_M01 ? "这是摩托车充电桩 M01，正在切换" : "这是汽车充电桩 AC06，正在切换";
   const timer = setTimeout(finishSwitch, 2500);
   switching = { type, item, opts, timer };
   settling = true;
@@ -1764,7 +1955,7 @@ function finishSwitch() {
   if (!s) return;
   switching = null;
   clearTimeout(s.timer);
-  if (mod.value === "m01" && s.type !== TYPE_M01) mod.value = "";
+  if (mod.value === "m01" && !isMotorcycle(s.type)) mod.value = "";
   /* 等手机那一层把上一条连接收拾完再连。 */
   setTimeout(() => {
     settling = false;
@@ -1778,8 +1969,8 @@ function finishSwitch() {
       startScan();
       return;
     }
-    if (s.type === TYPE_M01) {
-      openM01(s.item, s.opts);
+    if (isMotorcycle(s.type)) {
+      openM01(s.item, s.opts, s.type);
       return;
     }
     linkKind = "";
@@ -2045,6 +2236,7 @@ function back() {
     }
   }
   else if (page.value === "lang") leaveLang();
+  else if (page.value === "skin") leaveSkin();
   else if (page.value === "gate") {
     gateEnter.value = false;
     bridge().disconnect();
@@ -2107,6 +2299,14 @@ window.evcTryBack = function () {
     probing = null;
     disconnect();
     return true;
+  }
+  /* 首次启动选肤引导：在语言页按返回回到皮肤选择页；在皮肤选择页按系统返回直接交给系统退出，不允许绕过确认。 */
+  if (firstSkinPick.value) {
+    if (page.value === "lang") {
+      page.value = "skin";
+      return true;
+    }
+    return !firstSkinPick.value;
   }
   /* t479u：扫描页上联网卡的动作菜单、删除确认开着：先关掉它，不退出应用。 */
   if (page.value === "scan" && (iotMenu.value || iotDrop.value)) {
@@ -2501,6 +2701,61 @@ const updRef = ref(null);
 function checkAppUpdate() {
   if (updRef.value && updRef.value.check) updRef.value.check();
 }
+/* 供超跑座舱、极简触控、极客矩阵三套新皮肤渲染完整设置项的结构化数据（与经典设置页一一对应）。 */
+const ac06MenuGroups = computed(() => [
+  {
+    title: "充电设置",
+    rows: [
+      { id: "imax", title: "最大电流", sub: "方波按这个电流发，充电中立即生效", value: imax.value + " A", run: openImax },
+      { id: "plug", title: "即插即充", sub: plugDip.value ? "拨码2 强制打开" : "插枪后自动开始", value: plugDip.value ? t("拨码开") : (plug.value ? t("开") : t("关")), run: () => { page.value = "plug"; } },
+      { id: "gbstop", title: "严格模式", sub: "按 GB/T 18487.1-2023 的停止和故障时序", value: gbStopKnown.value ? (gbStopOn.value ? t("开") : t("关")) : "›", run: openGbStop },
+      { id: "cards", title: "本地IC卡", sub: "白名单里的卡直接刷卡启动和停止", value: "›", run: openCards },
+      { id: "netstop", title: "断网停充", sub: "OCPP 掉线超时后停止充电", value: netStopOn.value ? (t("开") + " " + netStopSec.value + " s") : t("关"), run: openNetStop },
+      { id: "orders", title: "充电记录", sub: "最近 10 次，存在充电桩里", value: "›", run: openOrders },
+    ],
+  },
+  {
+    title: "网络与平台",
+    rows: [
+      { id: "wifi", title: "WiFi 配网", sub: "热点", value: wifiOn.value ? t("开") : t("关"), run: openWifi },
+      { id: "lte", title: "4G 设置", sub: "移动网络和 APN", value: lteBrief.value, run: openLte },
+      { id: "ocpp", title: "OCPP 服务器", sub: "平台地址", value: ocppOn.value ? t("开") : t("关"), run: openOcpp },
+      { id: "ocfw", title: "OCPP上报版本号", sub: ocfwText.value || t("跟固件版本相同"), subTranslated: true, value: ocfwOn.value ? t("开") : t("关"), run: openOcfw },
+    ],
+  },
+  {
+    title: "保护与屏幕",
+    rows: [
+      { id: "cfg", title: "保护设置", sub: "过压、欠压、CP、接地、漏电", value: "›", run: openCfg },
+      { id: "phase", title: "相位", sub: "单相或三相，决定 L2、L3 是否参与保护判断", value: phaseBrief.value, run: openPhase },
+      { id: "tz", title: "时区设置", sub: "屏幕、充电记录和预约的钟点按这个时区", value: tzBrief.value, run: openTz },
+      { id: "scrlang", title: "屏幕语言", sub: "充电桩屏幕首页的显示语言", value: scrLangBrief.value, run: openScrLang },
+      { id: "scrtheme", title: "屏幕颜色", sub: "充电桩屏幕充电界面的配色", value: scrThemeBrief.value, swatch: scrThemeKnown.value ? screenThemeColor(scrTheme.value) : "", run: openScrTheme },
+      { id: "qr", title: "屏幕二维码", sub: "未充电时显示在首页右侧", value: qrOn.value ? t("开") : t("关"), run: openQr },
+    ],
+  },
+  {
+    title: "维护",
+    rows: [
+      { id: "profiles", title: "一键配置", sub: "保存在手机上，可下发到任意一台同型号充电桩", value: profiles.value.length ? String(profiles.value.length) : "›", run: openProfiles },
+      { id: "ota", title: "固件升级", sub: "选择本机上的应用固件，校验后发给充电桩", value: fw.value, run: openOta },
+      { id: "modver", title: "蓝牙WiFi版本", sub: "蓝牙/WiFi 模组的版本号和固件版本号", value: modverBrief.value, run: openModver },
+      { id: "telemetry", title: "遥测", sub: "遥测串口每秒发送状态", value: telemetry.value ? t("开") : t("关"), run: openTelemetry },
+      { id: "reboot", title: "重启", sub: "正在充电会先停止，然后复位", value: "›", run: openReboot },
+    ],
+  },
+  {
+    title: "关于",
+    rows: [
+      { id: "skin", title: "界面皮肤", sub: "切换这个 App 的配色与外观风格", value: skinSummaryLabel.value, swatch: activeTheme.value.accent, run: openSkin },
+      { id: "rename", title: "设备名称", sub: "只在这台手机上显示，不改充电桩", value: linkShownName.value || "›", run: openRename },
+      { id: "authinfo", title: "管理员密码", sub: "连接时核对屏幕上的 6 位密码", value: gateRemembered.value ? t("已记住") : t("未记住"), run: openAuthInfo },
+      { id: "pinmenu", title: "修改密码", sub: "修改管理员密码或超级密码", value: "›", run: openPinMenu },
+      { id: "privacy", title: "隐私协议", sub: "", value: "›", run: () => openPrivacy("menu") },
+      { id: "appver", title: "App 版本", sub: "", value: appVersionLong + " · " + t("热更新") + " " + h5RevText, wide: true, run: checkAppUpdate },
+    ],
+  },
+]);
 /* 热更新下载、切换完以后要不要马上重新加载页面，看现在连没连着桩（app-update.js 的 linkState）：
  *   free    在扫描页，没连着：马上重新加载
  *   linked  连着桩：让用户选「立即切换 / 下次生效」
@@ -2510,7 +2765,7 @@ const m01Busy = ref(false);
 provide("evcM01Busy", (on) => { m01Busy.value = !!on; });
 function updLinkState() {
   if (mod.value === "m01") return m01Busy.value ? "busy" : "linked";
-  if (page.value === "scan") return "free";
+  if (page.value === "scan" || firstSkinPick.value) return "free";
   if (otaBusy.value || page.value === "profileRun") return "busy";
   return "linked";
 }
@@ -5340,7 +5595,8 @@ function handle(msg) {
     return;
   }
   if (msg.t === "kind") {
-    onKind(msg.s);
+    /* m01 在三端原生桥里是协议名，不能拿它覆盖更具体的机型。 */
+    if (!linkKind) onKind(msg.s === TYPE_M01 && mod.value === "m01" ? motorType.value : msg.s);
     return;
   }
   /* 换模块：断开以后手机那一层报的 page "scan"、“蓝牙已断开”不交给页面。 */
@@ -5349,8 +5605,12 @@ function handle(msg) {
     if (msg.t === "scan") scanning.value = !!msg.on;
     return;
   }
-  /* 手机那一层没有 {t:"kind"} 的话（老的 iOS 外壳），自己看第一行状态。 */
-  if (msg.t === "line" && !linkKind && typeFromStatus(msg.s)) onKind(typeFromStatus(msg.s));
+  /* 老壳可能不报 kind。新壳也要读后续 SYS 才能确认具体机型。 */
+  if (msg.t === "line") {
+    const current = linkKind || (mod.value === "m01" ? motorType.value : "");
+    const type = typeFromStatus(msg.s, current);
+    if (type) onKind(type);
+  }
   if (switching || settling) return;
   if (probing) {
     /* 认类型的那一次连接：连上了先不走 AC06 的密码流程，等状态行。 */
@@ -5379,6 +5639,10 @@ function handle(msg) {
     return;
   }
   if (msg.t === "page") {
+    if (firstSkinPick.value && (!msg.s || msg.s === "scan")) {
+      scanning.value = false;
+      return;
+    }
     page.value = msg.s || "scan";
     if (page.value === "scan") scanning.value = false;
     /* 新的一次连接：上一台桩的固件版本不能留着。心跳带不带时间按版本定（见 heartbeatTimed），
@@ -5443,246 +5707,270 @@ defineExpose({ handle });
 
 <style>
 * { box-sizing: border-box; }
-html, body, #app { margin: 0; height: 100%; background: #000; color: #fff; }
-body { font-family: sans-serif; }
-button, input { font: inherit; color: inherit; }
-.app { min-height: 100%; padding: 22px 20px 28px; background: #000; display: flex; flex-direction: column; }
+html, body, #app { margin: 0; height: 100%; background: var(--bg, #090b10); color: var(--text, #f4f6fb); transition: background-color 0.2s ease, color 0.2s ease; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; color: inherit; }
+.app { min-height: 100%; padding: 20px 18px 28px; background-color: var(--bg, #090b10); background-image: var(--bg-glow); background-repeat: no-repeat; display: flex; flex-direction: column; }
 .scan { flex: 1; display: flex; flex-direction: column; }
 .app.scan-page { height: 100%; overflow: hidden; }
 .app.scan-page .top { flex: 0 0 auto; }
 .app.scan-page .scan { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.scan-head { display: flex; align-items: center; gap: 8px; }
+.radar-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--accent, #f5c400); box-shadow: 0 0 0 0 var(--accent-soft); animation: radarPulse 1.6s ease-out infinite; }
+@keyframes radarPulse {
+  0% { box-shadow: 0 0 0 0 var(--accent-border); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
 .scan-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; }
 .scan-dock { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 10px; padding-top: 12px; }
 /* t441u：底部按钮区两列：主按钮、隐私协议、版本行占满一行；「添加联网充电桩」「没搜到，关闭重试」各占半行，字小一号。 */
 .scan-dock > .scan-main, .scan-dock > .privacy-link, .scan-dock > p { grid-column: 1 / -1; }
 .scan-dock > .scan-main > .go { width: 100%; }
 .scan-dock > .scan-two { padding: 12px 8px; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-/* t441u：扫描页只有一个列表（.scan-list，上面那条规则不改）：联网卡在上、蓝牙卡在下，同一套卡片；卡片不被压扁，
-   列表底下留出空，滑到底时最后一张卡完整露在底部按钮区上面。 */
 .scan-list > .card { flex: none; }
 .scan-list { padding-bottom: 16px; scroll-padding-bottom: 16px; }
 .iot-row span { flex: 1; min-width: 0; }
 .iot-row strong { white-space: normal; overflow-wrap: anywhere; word-break: break-all; line-height: 1.3; }
-/* t479u：长按联网卡不要弹系统的选字 / 菜单。动作菜单从底部出来，删除确认在中间；和 App 其它弹窗同一套黑底金边。 */
 .iot-row { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .iot-row small { display: block; }
 .iot-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center;
-  padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.72); }
+  padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); background: var(--mask, rgba(0, 0, 0, 0.72)); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .iot-mask.center { align-items: center; padding: 24px; }
-.iot-sheet { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; padding: 18px 16px 16px; background: #161616;
-  border: 1px solid #f5c400; border-radius: 18px; }
-.iot-sheet-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35; text-align: center; color: #f5c400; overflow-wrap: anywhere; }
-.iot-sheet-sub { margin: -6px 0 2px; font-size: 13px; text-align: center; color: #9a9a9a; }
-.iot-act { width: 100%; border-radius: 14px; padding: 14px 8px; border: 1px solid #3a3a3a; background: #000; color: #fff; font-size: 16px; }
-.iot-act.warn { color: #f0a020; }
-.iot-act.cancel { margin-top: 4px; border-color: #f5c400; }
-.iot-confirm { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; padding: 22px 16px 16px; background: #161616;
-  border: 1px solid #f0a020; border-radius: 18px; }
-.iot-confirm-text { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: #f0a020; overflow-wrap: anywhere; }
+.iot-sheet { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 420px; padding: 20px 16px 16px; background: var(--surface-sheet, #161616);
+  border: 1px solid var(--accent-border, #f5c400); border-radius: 20px; box-shadow: var(--shadow-sheet); }
+.iot-sheet-title { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35; text-align: center; color: var(--accent-text, #f5c400); overflow-wrap: anywhere; }
+.iot-sheet-sub { margin: -6px 0 2px; font-size: 13px; text-align: center; color: var(--text-3, #9a9a9a); }
+.iot-act { width: 100%; border-radius: 14px; padding: 14px 8px; border: 1px solid var(--border-strong, #3a3a3a); background: var(--surface, #000); color: var(--text, #fff); font-size: 16px; font-weight: 600; }
+.iot-act.warn { color: var(--warn, #f0a020); }
+.iot-act.cancel { margin-top: 4px; border-color: var(--accent-border, #f5c400); color: var(--accent-text, #f5c400); }
+.iot-confirm { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 360px; padding: 22px 18px 18px; background: var(--surface-sheet, #161616);
+  border: 1px solid var(--warn, #f0a020); border-radius: 20px; box-shadow: var(--shadow-sheet); }
+.iot-confirm-text { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: var(--warn, #f0a020); overflow-wrap: anywhere; }
 .iot-confirm .note { margin: 0; text-align: center; }
-.ghost.iot-scan { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
-.ghost.iot-scan svg { flex: none; color: #f5c400; }
+.ghost.iot-scan { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
+.ghost.iot-scan svg { flex: none; color: var(--accent-text, #f5c400); }
 .iot-scan-raw bdi { overflow-wrap: anywhere; word-break: break-all; }
-/* 在线页的 SN 标题：不用 .state 的 48px 大字（长 SN 会被裁掉），整串换行显示；t435u 由 26px 减到 20px。 */
-.iot-pile .iot-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; color: #fff;
+.iot-pile .iot-title { margin: 0; font-size: 20px; font-weight: 750; line-height: 1.25; color: var(--text, #fff);
   white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
-/* AC-70：设置里设备名称那一格的别名，太长时省略，不把右边挤出去。 */
 em.alias-name { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 联网卡右边的在线 / 离线（蓝牙卡这里是信号强度）。写得比 .device.pile em 具体，颜色才不被盖成灰色。 */
-.device.pile.iot-row em.iot-badge { flex: none; white-space: nowrap; font-style: normal; font-size: 13px; font-weight: 650; }
-.device.pile.iot-row em.iot-on { color: #3ccf6e; }
-.device.pile.iot-row em.iot-off { color: #f0a020; }
-.device.pile.iot-row em.iot-busy { color: #b0b0b0; }
-/* t439u：在线页分组。标题和在线状态一组；三格数值太长时换行不溢出；升级地址（t442u 起在设置子页）只在 “/” 处
-   断行（模板里放了 <wbr>），一段本身超宽才任意断；最后那条说明用设置行的小字。 */
-.iot-pile .iot-head { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
-.iot-pile .note.iot-on { color: #3ccf6e; opacity: 1; }
+.device.pile.iot-row em.iot-badge { flex: none; white-space: nowrap; font-style: normal; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+.device.pile.iot-row em.iot-on { background: var(--ok-soft); color: var(--ok, #3ccf6e); }
+.device.pile.iot-row em.iot-off { background: var(--warn-soft); color: var(--warn, #f0a020); }
+.device.pile.iot-row em.iot-busy { background: var(--surface-2); color: var(--text-3, #b0b0b0); }
+.iot-pile .iot-head { display: flex; flex-direction: column; gap: 6px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-card); }
+.iot-pile .note.iot-on { color: var(--ok, #3ccf6e); opacity: 1; font-weight: 600; }
 .iot-pile .times.three strong { overflow-wrap: anywhere; line-height: 1.25; }
 .iot-pile .iot-fw-pick { display: flex; flex-direction: column; gap: 8px; }
-.iot-pile .iot-fw-url { color: #9a9a9a; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.iot-pile .iot-fw-url { color: var(--text-3, #9a9a9a); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .iot-pile .note.iot-fine { font-size: 13px; }
 .iot-pile .text.alone { margin-top: 10px; }
 .iot-pile .iot-guns { grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); }
-.privacy-link { margin-top: auto; background: none; border: 0; color: #f5c400; padding: 22px 0 4px; text-decoration: underline; }
+.privacy-link { margin-top: auto; background: none; border: 0; color: var(--accent-text, #f5c400); padding: 22px 0 4px; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .scan-dock .privacy-link { margin-top: 0; padding: 4px 0 0; }
 .pile span { flex: 1; min-width: 0; }
-.pile-mark { width: 48px; height: 64px; flex: none; color: #f2f2f2; }
-.device.pile em { flex: none; color: #9a9a9a; font-size: 13px; font-weight: 500; }
-/* 合并后：扫描列表卡片上写是哪种桩（汽车充电桩 / 摩托车充电桩 / 连接后识别），不带型号。 */
-.device.pile .kind { display: block; margin-top: 3px; color: #f5c400; font-size: 13px; font-weight: 650; }
-.device.pile.kind-unknown .kind { color: #9a9a9a; }
-.note.warn { color: #f0a020; opacity: 1; }
-.lang { background: none; border: 1px solid #f5c400; color: #f5c400; border-radius: 999px; padding: 6px 12px; }
-.wait { display: flex; align-items: center; gap: 12px; }
-.wait p { margin: 0; }
-.spin { width: 22px; height: 22px; flex: none; border: 3px solid #333; border-top-color: #f5c400; border-radius: 50%; animation: spin 0.8s linear infinite; }
+.pile-mark { width: 48px; height: 64px; flex: none; color: var(--text, #f2f2f2); padding: 5px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border-2); }
+.device.pile em { flex: none; background: var(--surface-2); color: var(--text-2, #9a9a9a); font-size: 12px; font-weight: 650; padding: 4px 9px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.device.pile .kind { display: inline-block; width: fit-content; margin-top: 4px; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text, #f5c400); font-size: 12px; font-weight: 650; }
+.device.pile.kind-unknown .kind { background: var(--surface-2); color: var(--text-3, #9a9a9a); }
+.note.warn { color: var(--warn, #f0a020); opacity: 1; font-weight: 550; }
+.skin-btn {
+  display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0;
+  background: var(--surface); border: 1px solid var(--accent-border, #f5c400); color: var(--accent-text, #f5c400);
+  border-radius: 999px; box-shadow: var(--shadow-card); -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.skin-btn:active { transform: scale(0.92); background: var(--surface-2); }
+.lang { background: var(--surface); border: 1px solid var(--accent-border, #f5c400); color: var(--accent-text, #f5c400); border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 650; box-shadow: var(--shadow-card); -webkit-tap-highlight-color: transparent; }
+.lang:active { background: var(--surface-2); }
+.wait { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-card); }
+.wait p { margin: 0; color: var(--text-2); }
+.spin { width: 22px; height: 22px; flex: none; border: 3px solid var(--border-strong, #333); border-top-color: var(--accent, #f5c400); border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 button:disabled, input:disabled { opacity: 0.45; }
-.privacy-wrap { color: #1c2430; }
+.privacy-wrap { color: var(--policy-text, #1c2430); }
 .app.privacy-page { height: 100%; overflow: hidden; padding-bottom: 12px; }
 .app.privacy-page .top { flex: 0 0 auto; }
 .app.privacy-page .privacy-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 22px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .logo { display: block; }
-/* 顶栏的页标题（AC06 和 M01 两边共用这一条）：t435u 由 22px 减到 18px，新旧页一样大；长标题换行，不裁。 */
 .top > div { min-width: 0; }
-.sub { margin: 4px 0 0; font-size: 18px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-.text { background: none; border: 0; color: #f5c400; padding: 8px 0; }
-/* t442u：联网充电桩页右上：齿轮 +「返回」。齿轮金色，点击区和「返回」一样高（44 px 见方）。 */
-.top-acts { display: flex; align-items: center; gap: 6px; flex: none; }
-.top-gear { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; margin-inline-end: 4px;
-  background: none; border: 0; color: #f5c400; -webkit-tap-highlight-color: transparent; }
-.top-gear:active { opacity: 0.6; }
+.sub { margin: 4px 0 0; font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.text { background: none; border: 0; color: var(--accent-text, #f5c400); font-weight: 650; padding: 8px 4px; -webkit-tap-highlight-color: transparent; }
+.top-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.top-gear { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; margin-inline-end: 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px; color: var(--accent-text, #f5c400); box-shadow: var(--shadow-card); -webkit-tap-highlight-color: transparent; }
+.top-gear:active { opacity: 0.7; transform: scale(0.94); }
 .alone { display: block; margin: 18px auto 0; }
 .body { display: flex; flex-direction: column; gap: 12px; }
-.note { margin: 0; color: #fff; opacity: 0.72; line-height: 1.45; }
-.empty { color: #fff; opacity: 0.55; text-align: center; margin-top: 28px; }
-.card { width: 100%; text-align: start; background: #111; border: 1px solid #2a2a2a; border-radius: 16px; padding: 16px; }
+.note { margin: 0; color: var(--text-2, #fff); line-height: 1.48; font-size: 14px; }
+.empty { color: var(--text-3, #fff); text-align: center; margin-top: 32px; padding: 24px 16px; background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 18px; }
+.card { width: 100%; text-align: start; background: var(--surface, #111); border: 1px solid var(--border, #2a2a2a); border-radius: 18px; padding: 15px 16px; box-shadow: var(--shadow-card); transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease; }
+button.card:active:not(:disabled) { transform: scale(0.99); background: var(--surface-2); }
 .device { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .device strong, .device small { display: block; }
-.device small { margin-top: 4px; opacity: 0.55; }
-.device em { color: #f5c400; font-style: normal; font-weight: 700; }
+.device strong { font-size: 16px; font-weight: 680; color: var(--text); }
+.device small { margin-top: 4px; color: var(--text-3); font-size: 13px; line-height: 1.35; }
+.device em { color: var(--accent-text, #f5c400); font-style: normal; font-weight: 700; }
 .device em.ver { flex: none; max-width: 55%; font-size: 14px; text-align: end; overflow-wrap: anywhere; direction: ltr; }
-.verkey { display: block; opacity: 0.55; }
+.verkey { display: block; color: var(--text-3); font-size: 13px; }
 .clkval { font-size: 26px; font-variant-numeric: tabular-nums; }
-.verval { display: block; margin-top: 6px; color: #f5c400; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
-.state { margin: 8px 0 0; font-size: 48px; line-height: 1; font-weight: 720; letter-spacing: -0.03em; }
+.verval { display: block; margin-top: 6px; color: var(--accent-text, #f5c400); font-weight: 700; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.charge-hero {
+  display: flex; flex-direction: column; gap: 12px; padding: 20px 18px 18px;
+  background: var(--surface); border: 1px solid var(--accent-border); border-radius: 22px;
+  box-shadow: var(--shadow-hero);
+}
+.state { margin: 8px 0 0; font-size: 48px; line-height: 1; font-weight: 720; letter-spacing: -0.03em; color: var(--text); }
+.charge-hero .state { margin: 0; font-size: 38px; line-height: 1.08; font-weight: 800; }
 .state.small { font-size: 28px; }
-.fault { margin: 0; align-self: flex-start; padding: 6px 10px; border-radius: 999px; border: 1px solid #fff; color: #fff; }
-.fault.on { background: #f5c400; color: #000; border-color: #f5c400; font-weight: 700; }
-.times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fault { margin: 0; align-self: flex-start; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); font-size: 13px; font-weight: 600; }
+.fault.on { background: var(--accent-grad, #f5c400); color: var(--on-accent, #000); border-color: var(--accent, #f5c400); font-weight: 750; }
+.times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .times.three { grid-template-columns: 1fr 1fr 1fr; }
-.times div, .clockbox, .linkbox { background: #111; border-radius: 16px; padding: 14px 16px; }
-.times.three div { padding: 14px 8px; }
-.times small, .clockbox small, .linkbox small { display: block; color: #f5c400; font-size: 12px; letter-spacing: 0.08em; }
-.times strong { display: block; margin-top: 6px; font-size: 22px; font-variant-numeric: tabular-nums; }
+.times div, .clockbox, .linkbox { background: var(--surface, #111); border: 1px solid var(--border); border-radius: 18px; padding: 14px 16px; box-shadow: var(--shadow-card); }
+.times.three div { padding: 14px 10px; }
+.times small, .clockbox small, .linkbox small { display: block; color: var(--accent-text, #f5c400); font-size: 12px; font-weight: 650; letter-spacing: 0.04em; }
+.times strong { display: block; margin-top: 6px; font-size: 22px; font-weight: 750; color: var(--text); font-variant-numeric: tabular-nums; }
 .times.three strong { font-size: 16px; }
 .clockbox { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.clockbox b { font-weight: 650; font-size: 15px; text-align: end; font-variant-numeric: tabular-nums; }
+.clockbox b { font-weight: 650; font-size: 15px; text-align: end; color: var(--text); font-variant-numeric: tabular-nums; }
 [dir="rtl"] .field { direction: ltr; text-align: end; }
 [dir="rtl"] .device small { direction: ltr; unicode-bidi: isolate; }
 .linkbox { display: flex; flex-direction: column; gap: 6px; }
-.linkbox strong { font-size: 16px; }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.cell { background: #111; border-radius: 16px; padding: 12px 8px; text-align: center; }
-.cell b { display: block; color: #f5c400; font-size: 12px; letter-spacing: 0.12em; }
-.cell strong { display: block; margin-top: 8px; font-size: 22px; }
-.cell small { opacity: 0.55; }
+.linkbox strong { font-size: 16px; color: var(--text); }
+.linkbox span { color: var(--text-2); font-size: 14px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.cell { background: var(--surface, #111); border: 1px solid var(--border); border-radius: 18px; padding: 13px 8px; text-align: center; box-shadow: var(--shadow-card); }
+.cell b { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text, #f5c400); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+.cell strong { display: block; margin-top: 8px; font-size: 21px; font-weight: 750; color: var(--text); font-variant-numeric: tabular-nums; }
+.cell small { color: var(--text-3); font-size: 12px; }
 .ocpp { margin: 0; }
-.ocpp.off { opacity: 0.55; }
-.ocpp.busy, .ocpp.on { color: #f5c400; }
+.ocpp.off { color: var(--text-3); }
+.ocpp.busy, .ocpp.on { color: var(--accent-text, #f5c400); }
 .ocpp.on { font-weight: 700; }
-.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #111; border-radius: 16px; padding: 14px 16px; }
-.row strong, .row small { display: block; }
-.row small { margin-top: 4px; opacity: 0.55; }
-.row input { width: 22px; height: 22px; accent-color: #f5c400; }
-.row.check { width: 100%; border: 0; text-align: start; color: inherit; }
-.tick { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 2px solid #666; border-radius: 6px; }
-.tick.on { background: #f5c400; border-color: #f5c400; }
-.tick.on::after { content: ""; width: 6px; height: 11px; margin-top: -2px; border: solid #000; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
-.pin-warn { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.78); }
-.pin-warn-box { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 360px; padding: 22px 16px 16px; background: #161616; border: 1px solid #f0a020; border-radius: 18px; }
-.pin-warn-text { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: #f0a020; }
+.row, .card.toggle { display: flex; justify-content: space-between; align-items: center; gap: 14px; background: var(--surface, #111); border: 1px solid var(--border); border-radius: 18px; padding: 14px 16px; box-shadow: var(--shadow-card); }
+.row strong, .row small, .card.toggle strong, .card.toggle small { display: block; }
+.row strong, .card.toggle strong { font-size: 16px; font-weight: 680; color: var(--text); }
+.row small, .card.toggle small { margin-top: 4px; color: var(--text-3); font-size: 13px; line-height: 1.4; }
+.row input[type="checkbox"], .card.toggle input[type="checkbox"] {
+  flex: none; -webkit-appearance: none; appearance: none; direction: ltr;
+  width: 46px; height: 27px; margin: 0; border-radius: 999px; border: 1px solid var(--border-strong);
+  background: var(--switch-off, #2a3142); position: relative; cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.row input[type="checkbox"]::after, .card.toggle input[type="checkbox"]::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 21px; height: 21px;
+  border-radius: 50%; background: var(--switch-knob, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s ease;
+}
+.row input[type="checkbox"]:checked, .card.toggle input[type="checkbox"]:checked {
+  background: var(--accent, #f5c400); border-color: var(--accent, #f5c400);
+}
+.row input[type="checkbox"]:checked::after, .card.toggle input[type="checkbox"]:checked::after {
+  transform: translateX(19px);
+}
+.row.check { width: 100%; text-align: start; color: inherit; }
+.tick { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 2px solid var(--border-strong, #666); border-radius: 7px; background: var(--surface-3); }
+.tick.on { background: var(--accent, #f5c400); border-color: var(--accent, #f5c400); }
+.tick.on::after { content: ""; width: 6px; height: 11px; margin-top: -2px; border: solid var(--on-accent, #000); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.pin-warn { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--mask, rgba(0, 0, 0, 0.78)); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.pin-warn-box { display: flex; flex-direction: column; gap: 18px; width: 100%; max-width: 360px; padding: 22px 18px 18px; background: var(--surface-sheet, #161616); border: 1px solid var(--warn, #f0a020); border-radius: 20px; box-shadow: var(--shadow-sheet); }
+.pin-warn-text { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: var(--warn, #f0a020); }
 .lte-form { display: flex; flex-direction: column; gap: 8px; }
 .lte-form .verkey { margin-top: 4px; }
-.lte-show { display: flex; align-items: center; gap: 8px; font-size: 13px; opacity: 0.75; }
-.lte-show input { width: 18px; height: 18px; accent-color: #f5c400; }
-select.field { font: inherit; color: inherit; -webkit-appearance: none; appearance: none; padding-inline-end: 40px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='8'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23f5c400' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+.lte-show { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.lte-show input { width: 18px; height: 18px; accent-color: var(--accent, #f5c400); }
+select.field { font: inherit; color: inherit; -webkit-appearance: none; appearance: none; padding-inline-end: 40px; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 14px center; }
 [dir="rtl"] select.field { background-position: left 14px center; }
-select.field option { background: #111; color: #fff; }
+select.field option { background: var(--surface, #111); color: var(--text, #fff); }
 .lte-stat { display: flex; flex-direction: column; padding: 6px 16px; }
-.lte-stat p { margin: 0; padding: 10px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border-bottom: 1px solid #222; }
+.lte-stat p { margin: 0; padding: 11px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border-bottom: 1px solid var(--border-2, #222); }
 .lte-stat p:last-child { border-bottom: 0; }
-.lte-stat small { flex: none; opacity: 0.55; }
-.lte-stat b { color: #f5c400; font-weight: 650; text-align: end; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.lte-stat small { flex: none; color: var(--text-3); }
+.lte-stat b { color: var(--accent-text, #f5c400); font-weight: 650; text-align: end; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
 .zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; direction: ltr; }
-.zone { border-radius: 12px; padding: 12px 2px; border: 1px solid #555; background: #000; color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.zone.on { background: #f5c400; color: #000; border-color: #f5c400; font-weight: 700; }
-.zone.busy { border-color: #f5c400; }
+.zone { border-radius: 13px; padding: 12px 4px; border: 1px solid var(--border-strong, #555); background: var(--surface, #000); color: var(--text, #fff); font-size: 15px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: var(--shadow-card); }
+.zone.on { background: var(--accent-grad, #f5c400); color: var(--on-accent, #000); border-color: var(--accent, #f5c400); font-weight: 750; box-shadow: var(--accent-shadow); }
+.zone.busy { border-color: var(--accent, #f5c400); }
 .zone:disabled { opacity: 0.6; }
 .zone.on:disabled { opacity: 1; }
 /* 屏幕颜色：每格前面一个色块；选中的那一格用它自己的颜色做底。 */
-.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-inline-end: 6px; vertical-align: -2px; background: var(--theme, #f5c400); border: 1px solid rgba(255, 255, 255, 0.5); }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-inline-end: 6px; vertical-align: -2px; background: var(--theme, var(--accent, #f5c400)); border: 1.5px solid var(--border-strong); }
 .zones.themes { grid-template-columns: repeat(2, 1fr); direction: inherit; }
 .zone.theme { white-space: normal; padding: 12px 6px; }
-.zone.theme.on { background: var(--theme); border-color: var(--theme); }
-.zone.theme.on .swatch { border-color: #000; background: #000; }
+.zone.theme.on { background: var(--theme); border-color: var(--theme); color: #090b10; box-shadow: none; }
+.zone.theme.on .swatch { border-color: #090b10; background: #090b10; }
 .zone.theme.busy { border-color: var(--theme); }
 .pair, .links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair.iot-kind { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pair.iot-kind button { padding-inline: 5px; overflow-wrap: anywhere; }
 .links { grid-template-columns: repeat(3, 1fr); }
-.go, .ghost, .links button, .pair button { border-radius: 14px; padding: 14px 8px; border: 1px solid #f5c400; }
-.go { background: #f5c400; color: #000; font-weight: 750; }
-.ghost, .links button, .pair button { background: #000; color: #fff; }
-.links button.go, .pair button.go { background: #f5c400; color: #000; }
-.label { margin: 4px 0 0; color: #f5c400; font-size: 13px; }
-.field { width: 100%; background: #111; border: 1px solid #333; border-radius: 14px; padding: 14px; outline: none; }
-.field:focus { border-color: #f5c400; }
-/* 3.05 WiFi 的 IP 设置：名字在左、地址框在右；填错的那一格红框。t439u：四行是一张两列表（label 用
-   display: contents，点名字照样聚焦输入框），名字列宽 = 最长的名字（最多四成），名字颜色和 .note 一样。 */
+.go, .ghost, .links button, .pair button { border-radius: 15px; padding: 14px 10px; border: 1px solid var(--accent-border, #f5c400); transition: transform 0.1s ease, opacity 0.15s ease; -webkit-tap-highlight-color: transparent; }
+.go:active:not(:disabled), .ghost:active:not(:disabled), .links button:active:not(:disabled), .pair button:active:not(:disabled) { transform: scale(0.985); }
+.go { background: #f5c400; background: var(--accent-grad, #f5c400); border-color: var(--accent, #f5c400); color: var(--on-accent, #000); font-weight: 750; box-shadow: var(--accent-shadow); }
+.ghost, .links button, .pair button { background: var(--surface, #000); color: var(--text, #fff); font-weight: 600; box-shadow: var(--shadow-card); }
+.links button.go, .pair button.go { background: #f5c400; background: var(--accent-grad, #f5c400); border-color: var(--accent, #f5c400); color: var(--on-accent, #000); font-weight: 750; box-shadow: var(--accent-shadow); }
+.label { margin: 6px 2px 0; color: var(--accent-text, #f5c400); font-size: 13px; font-weight: 680; letter-spacing: 0.02em; }
+.field { width: 100%; background: var(--surface-3, #111); border: 1.5px solid var(--border-strong, #333); border-radius: 14px; padding: 13px 14px; color: var(--text); outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.field:focus { border-color: var(--accent, #f5c400); box-shadow: 0 0 0 3px var(--accent-soft); }
 .wip-grid { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 8px 14px; }
 .wip-row { display: contents; }
-.wip-row span { max-width: 40vw; color: #fff; opacity: 0.72; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.wip-row span { max-width: 40vw; color: var(--text-2, #fff); font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .wip-row .field { min-width: 0; padding: 12px 14px; }
-/* OCPP 自定义地址（t439u）：多行框，整条地址看得见；能随内容变高的 WebView 就随内容变高。 */
 .field.url-field { display: block; font: inherit; color: inherit; line-height: 1.4; resize: none; min-height: calc(2.8em + 30px);
   field-sizing: content; overflow-wrap: anywhere; }
-.field.bad { border-color: #e5484d; }
+.field.bad { border-color: var(--danger, #e5484d); }
 .file { display: none; }
-.ota-progress { display: flex; flex-direction: column; gap: 8px; }
-.ota-track { height: 10px; background: #222; border-radius: 999px; overflow: hidden; }
-.ota-fill { height: 100%; background: #f5c400; border-radius: 999px; transition: width 0.2s linear; }
-.ota-time { margin: 0; color: #f5c400; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.profile-log { max-height: 280px; overflow: auto; background: #111; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.ota-progress { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-card); }
+.ota-track { height: 10px; background: var(--surface-2, #222); border-radius: 999px; overflow: hidden; }
+.ota-fill { height: 100%; background: var(--accent-grad, #f5c400); border-radius: 999px; transition: width 0.2s linear; }
+.ota-time { margin: 0; color: var(--accent-text, #f5c400); font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.profile-log { max-height: 280px; overflow: auto; background: var(--surface, #111); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-card); }
 .profile-log p { margin: 0; line-height: 1.4; }
-.profile-log .ok { color: #f5c400; }
-.profile-log .bad { color: #fff; }
-.profile-log .run { opacity: 0.72; }
+.profile-log .ok { color: var(--accent-text, #f5c400); font-weight: 600; }
+.profile-log .bad { color: var(--danger, #fff); }
+.profile-log .run { color: var(--text-2); }
 /* 2.8.0 底部标签栏：固定在底部，让出 iOS 的 Home 条（safe-area），旧 WebView 不认 env() 时用前一句。 */
 .app.tabbed { padding-bottom: 96px; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, 1fr);
-  background: #0a0a0a; border-top: 1px solid #262626;
+  background: var(--tabbar-bg, #0a0a0a); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--border, #262626);
   padding: 4px 8px 8px; padding: 4px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
 .tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  min-height: 56px; padding: 6px 2px 2px; background: none; border: 0; color: #8c8c8c; font-size: 12px; line-height: 1.2;
-  -webkit-tap-highlight-color: transparent; }
+  min-height: 56px; padding: 6px 2px 2px; background: none; border: 0; color: var(--text-3, #8c8c8c); font-size: 12px; line-height: 1.2;
+  -webkit-tap-highlight-color: transparent; transition: color 0.15s ease; }
 .tab svg { width: 24px; height: 24px; flex: none; }
 .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab.on { color: #f5c400; font-weight: 700; }
-.tab.on::before { content: ""; position: absolute; top: -5px; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: #f5c400; }
+.tab.on { color: #f5c400; color: var(--accent-text, #f5c400); font-weight: 700; }
+.tab.on::before { content: ""; position: absolute; top: -5px; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent, #f5c400); }
 .tab:active { opacity: 0.7; }
 /* 设置页：分组列表 */
 .settings { gap: 8px; }
-.group-title { margin: 12px 4px 0; color: #f5c400; font-size: 13px; letter-spacing: 0.06em; }
+.group-title { margin: 12px 6px 2px; color: var(--accent-text, #f5c400); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
 .group-title:first-child { margin-top: 0; }
-.group { display: flex; flex-direction: column; background: #111; border: 1px solid #2a2a2a; border-radius: 16px; overflow: hidden; }
-.group > .card.device { border: 0; border-radius: 0; background: transparent; padding: 13px 16px; }
-.group > .card.device + .card.device { border-top: 1px solid #232323; }
+.group { display: flex; flex-direction: column; background: var(--surface, #111); border: 1px solid var(--border, #2a2a2a); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow-card); }
+.group > .card.device { border: 0; border-radius: 0; background: transparent; padding: 14px 16px; box-shadow: none; }
+.group > .card.device + .card.device { border-top: 1px solid var(--border-2, #232323); }
 .group > .card.device small { font-size: 13px; }
 .group > .card.device em:not(.ver) { flex: none; white-space: nowrap; }
-.group > button.card.device:active { background: #1a1a1a; }
+.group > button.card.device:active { background: var(--surface-active, #1a1a1a); transform: none; }
 .settings .alone { margin-top: 10px; }
-/* 首页最底下的 App 版本：小号灰字，跟在「断开蓝牙」后面，在页面里正常排版（不是 fixed），
- * .app.tabbed 给标签栏和 Home 条留了底边距，滚到底也不会被标签栏盖住。#8c8c8c 在黑底上约 6.9:1。 */
-.appver { margin: 2px 0 0; text-align: center; color: #8c8c8c; font-size: 12px; line-height: 1.4; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+.appver { margin: 2px 0 0; text-align: center; color: var(--text-3, #8c8c8c); font-size: 12px; line-height: 1.4; letter-spacing: 0.02em; overflow-wrap: anywhere; }
 .appver bdi { font-variant-numeric: tabular-nums; }
-/* 扫描页底部：版本号（能点，检查更新）和出品方。两行都小、都在 scan-dock 里（flex: none），
- * 不占设备列表的滚动区；矮屏上再收紧一点。 */
 .scan-dock .scan-ver { margin: -4px 0 0; padding: 4px 0 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-.scan-dock .scan-ver:active { color: #b0b0b0; }
-.powerby { margin: -10px 0 0; text-align: center; color: #5f6368; font-size: 10px; line-height: 1.3; letter-spacing: 0.04em; user-select: none; -webkit-user-select: none; }
+.scan-dock .scan-ver:active { color: var(--text-2, #b0b0b0); }
+.powerby { margin: -10px 0 0; text-align: center; color: #5f6368; color: var(--text-3, #5f6368); opacity: 0.75; font-size: 10px; line-height: 1.3; letter-spacing: 0.04em; user-select: none; -webkit-user-select: none; }
 @media (max-height: 560px) {
   .scan-dock { gap: 8px; }
   .scan-dock .scan-ver { margin-top: -2px; padding-top: 0; }
   .powerby { margin-top: -6px; }
 }
-/* 「保存」按钮上的结果（save-btn.js）：保存中… 变淡；成功绿底、失败红底、黑字，2.5 秒后变回原样。
- * 字只占一行，放不下就省略，按钮的高度和宽度不变。这期间按钮是 disabled 的，但结果要看得清，
- * 所以不跟着 button:disabled 变淡。M01 的页面也用这几条（按钮在 App.vue 的根下面）。 */
+/* 「保存」按钮上的结果（save-btn.js）：保持高于 .go 和 .zone.on，各皮肤下清晰可辨。 */
 .save.save-busy, .save.save-ok, .save.save-restart, .save.save-fail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .save.save-busy:disabled { opacity: 0.6; }
-.save.save-ok, .save.save-restart, .save.save-ok:disabled, .save.save-restart:disabled { background: #3ecf6b; border-color: #3ecf6b; color: #000; font-weight: 750; opacity: 1; }
-.save.save-fail, .save.save-fail:disabled { background: #ff5a4d; border-color: #ff5a4d; color: #000; font-weight: 750; opacity: 1; }
-/* 按钮下面紧挨着的一行说明：失败的原因（红），或者成功后要知道的事。 */
-.save-why { margin: -6px 2px 0; font-size: 13px; line-height: 1.4; color: #fff; opacity: 0.72; }
+.save.save-ok, .save.save-restart, .save.save-ok:disabled, .save.save-restart:disabled { background: #3ecf6b; background: var(--ok-bg, #3ecf6b); border-color: var(--ok-bg, #3ecf6b); color: var(--on-ok, #000); box-shadow: none; font-weight: 750; opacity: 1; }
+.save.save-fail, .save.save-fail:disabled { background: #ff5a4d; background: var(--danger-bg, #ff5a4d); border-color: var(--danger-bg, #ff5a4d); color: var(--on-danger, #000); box-shadow: none; font-weight: 750; opacity: 1; }
+.save-why { margin: -6px 2px 0; font-size: 13px; line-height: 1.4; color: var(--text-2, #fff); }
 .save-why.bad { color: #ff6b5e; opacity: 1; }
+.save-why.bad { color: var(--danger, #ff6b5e); font-weight: 550; }
 </style>

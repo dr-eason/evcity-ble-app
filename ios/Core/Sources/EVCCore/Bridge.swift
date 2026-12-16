@@ -87,6 +87,8 @@ public enum BridgeCall: Equatable {
     case exportFile(name: String, text: String)
     /// 合并后：这次连的是哪种桩（选行首表）。认不出的按 AC06。
     case setProfile(ChargerKind)
+    /// 界面皮肤切换时同步原生状态栏和安全区背景色（rgb 是 24 位颜色值，lightBar 为真时状态栏用深色字）。
+    case setSystemBar(rgb: Int, lightBar: Bool)
     /// 云端固件（AC-33）：让原生 GET 一个地址。id 是页面自己编的，回调时原样带回；kind 是 "text" 或 "bin"。
     /// 地址合不合格在处理时用 CloudRules 查（不合格要回页面一个 "blocked"，所以这里不拦）。
     case cloudGet(id: String, url: String, kind: String)
@@ -172,6 +174,11 @@ public enum BridgeCall: Equatable {
             return .pickFile
         case "setProfile":
             return .setProfile(text(0) == "m01" ? .m01 : .ac06)
+        case "setSystemBar":
+            guard let hex = text(0), let rgb = SystemBarRules.parseHex(hex) else {
+                return nil
+            }
+            return .setSystemBar(rgb: rgb, lightBar: flag(1))
         case "exportFile":
             guard let content = text(1), !content.isEmpty, content.utf8.count <= ExportRules.maxBytes else {
                 return nil
@@ -213,6 +220,32 @@ public enum BridgeCall: Equatable {
         default:
             return nil
         }
+    }
+}
+
+/// 界面皮肤切换时的颜色参数校验（只认 #RRGGBB 六位十六进制，和 Android MainActivity.parseHexColor 一致）。
+public enum SystemBarRules {
+    public static func parseHex(_ text: String) -> Int? {
+        let scalars = Array(text.unicodeScalars)
+        guard scalars.count == 7, scalars[0].value == 0x23 else {
+            return nil
+        }
+        var out = 0
+        for scalar in scalars.dropFirst() {
+            let v = scalar.value
+            let digit: Int
+            if v >= 0x30 && v <= 0x39 {
+                digit = Int(v - 0x30)
+            } else if v >= 0x41 && v <= 0x46 {
+                digit = Int(v - 0x41) + 10
+            } else if v >= 0x61 && v <= 0x66 {
+                digit = Int(v - 0x61) + 10
+            } else {
+                return nil
+            }
+            out = (out << 4) | digit
+        }
+        return out
     }
 }
 

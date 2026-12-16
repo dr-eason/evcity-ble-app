@@ -42,11 +42,29 @@ async function loadShell() {
   const padFile = resolve(dir, "PinPad.mjs");
   writeFileSync(padFile, compileOne(resolve(SRC, "PinPad.vue"), dir, (code) => code
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  const skinFile = resolve(dir, "SkinPicker.mjs");
+  writeFileSync(skinFile, compileOne(resolve(SRC, "SkinPicker.vue"), dir, (code) => code
+    .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  const skinScanFile = resolve(dir, "Ac06SkinScan.mjs");
+  writeFileSync(skinScanFile, compileOne(resolve(SRC, "skins/Ac06SkinScan.vue"), dir, (code) => code
+    .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  const skinChargeFile = resolve(dir, "Ac06SkinCharge.mjs");
+  writeFileSync(skinChargeFile, compileOne(resolve(SRC, "skins/Ac06SkinCharge.vue"), dir, (code) => code
+    .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  const skinMenuFile = resolve(dir, "Ac06SkinMenu.mjs");
+  writeFileSync(skinMenuFile, compileOne(resolve(SRC, "skins/Ac06SkinMenu.vue"), dir, (code) => code
+    .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
+  const m01SkinChargeFile = resolve(dir, "M01SkinCharge.mjs");
+  writeFileSync(m01SkinChargeFile, compileOne(resolve(SRC, "skins/M01SkinCharge.vue"), dir, (code) => code
+    .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   const m01File = resolve(dir, "M01App.mjs");
   writeFileSync(m01File, compileOne(resolve(SRC, "m01/M01App.vue"), dir, (code) => code
     .replace(/from "\.\.\/PrivacyPolicy\.vue"/g, "from " + url(stub))
     .replace(/from "\.\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\.\/PinPad\.vue"/g, "from " + url(padFile))
+    .replace(/from "\.\.\/SkinPicker\.vue"/g, "from " + url(skinFile))
+    .replace(/from "\.\.\/skins\/M01SkinCharge\.vue"/g, "from " + url(m01SkinChargeFile))
+    .replace(/from "\.\.\/skins\/Ac06SkinMenu\.vue"/g, "from " + url(skinMenuFile))
     .replace(/from "\.\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, "m01", f)))));
   /* App 更新检查（只有界面热更新）的轻提示和弹窗（UpdateDialog.vue）：也是真的组件。假的 window.EVC 没有 h5Check，所以什么都不做。 */
@@ -62,6 +80,10 @@ async function loadShell() {
   writeFileSync(appFile, compileOne(resolve(SRC, "App.vue"), dir, (code) => code
     .replace(/from "\.\/PrivacyPolicy\.vue"/g, "from " + url(stub))
     .replace(/from "\.\/PinPad\.vue"/g, "from " + url(padFile))
+    .replace(/from "\.\/SkinPicker\.vue"/g, "from " + url(skinFile))
+    .replace(/from "\.\/skins\/Ac06SkinScan\.vue"/g, "from " + url(skinScanFile))
+    .replace(/from "\.\/skins\/Ac06SkinCharge\.vue"/g, "from " + url(skinChargeFile))
+    .replace(/from "\.\/skins\/Ac06SkinMenu\.vue"/g, "from " + url(skinMenuFile))
     .replace(/from "\.\/UpdateDialog\.vue"/g, "from " + url(updFile))
     .replace(/from "\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\/IotPile\.vue"/g, "from " + url(iotFile))
@@ -146,7 +168,10 @@ export async function mountShell(opts = {}) {
   const App = await loadShell();
   const calls = [];
   const sent = [];
-  const store = new Map(Object.entries(opts.store || {}));
+  const baseStore = opts.firstLaunch
+    ? {}
+    : { "evc-skin-inited": "1", "evc-layout-skin": "classic", "evc-skin": "obsidian" };
+  const store = new Map(Object.entries(Object.assign(baseStore, opts.store || {})));
   globalThis.localStorage = {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => { store.set(k, String(v)); },

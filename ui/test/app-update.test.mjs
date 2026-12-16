@@ -200,10 +200,11 @@ test("Android：安装包更新的原生代码、权限、provider 都删了；�
   }
 });
 
-test("Android：明文只放行 OTA 文件站（热更新、云端固件）", { skip: !ANDROID && "没有 Android 源码" }, () => {
+test("Android：明文只放行 OTA 文件站和远程 OCPP 接口，不放开全局明文", { skip: !ANDROID && "没有 Android 源码" }, () => {
   const net = read(resolve(ANDROID, "res/xml/network_security_config.xml"));
   assert.match(net, /<domain-config cleartextTrafficPermitted="true">\s*<domain includeSubdomains="false">ftp\.evcity\.cc<\/domain>/);
-  assert.equal((net.match(/<domain /g) || []).length, 1, "明文例外只有这一个域名");
+  const domains = [...net.matchAll(/<domain[^>]*>([^<]+)<\/domain>/g)].map((m) => m[1]).sort();
+  assert.deepEqual(domains, ["ftp.evcity.cc", "ocpp.evcity.cc"]);
   assert.ok(!net.includes(OLD_IP), "旧 IP 不再放行明文");
   assert.doesNotMatch(net, /<base-config[^>]*cleartextTrafficPermitted="true"/);
 });

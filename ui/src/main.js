@@ -1,6 +1,9 @@
 import { createApp } from "vue";
+import "./styles/skins.css";
+import { syncSkinFromStore } from "./skin.js";
 import App from "./App.vue";
 
+syncSkinFromStore();
 const vm = createApp(App).mount("#app");
 window.onBle = (msg) => vm.handle(msg);
 /* 界面热更新的报到（h5-update.js）：页面挂载好了告诉原生壳一声。壳加载的是热更新出来的界面时，

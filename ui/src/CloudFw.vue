@@ -224,12 +224,12 @@ onBeforeUnmount(close);
 .cloud-row > button, .cloud-row > :slotted(button) { flex: 1 1 0; min-width: 0; }
 .cloud-panel { display: flex; flex-direction: column; gap: 10px; }
 .cloud-list { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
-.cloud-item { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 12px; text-align: start; border-color: #2a2a2a; }
+.cloud-item { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; padding: 12px 14px; text-align: start; background: var(--surface-2, #181e2c); border-color: var(--border, #2a2a2a); }
 .cloud-name { overflow-wrap: anywhere; }
-.cloud-meta { opacity: 0.72; font-size: 13px; }
-.cloud-ask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.78); }
-.cloud-ask-box { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; padding: 20px 16px 16px; background: #161616; border: 1px solid #f5c400; border-radius: 18px; }
-.cloud-ask-text { margin: 6px 0 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; }
+.cloud-meta { color: var(--text-2, #b4bccb); font-size: 13px; }
+.cloud-ask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--mask, rgba(0, 0, 0, 0.78)); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.cloud-ask-box { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; padding: 22px 18px 18px; background: var(--surface-sheet, #161616); border: 1px solid var(--accent-border, #f5c400); border-radius: 20px; box-shadow: var(--shadow-sheet); color: var(--text, #fff); }
+.cloud-ask-text { margin: 6px 0 0; font-size: 17px; font-weight: 700; line-height: 1.45; text-align: center; color: var(--text, #fff); }
 .cloud-ask-btns { display: flex; gap: 10px; }
 .cloud-ask-btns > button { flex: 1 1 0; }
 </style>

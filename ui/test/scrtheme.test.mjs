@@ -19,15 +19,20 @@ import { scrThemePacks } from "../src/packs-scrtheme.js";
 import { parseAuthLine, resendable } from "../src/auth.js";
 import { SETTINGS_GROUPS } from "../src/tabs.js";
 
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
 
 test("七种颜色，顺序、默认值和颜色跟固件、屏幕工具一样", () => {
   assert.deepEqual(SCREEN_THEMES.map((item) => item.code),
     ["red", "orange", "yellow", "green", "cyan", "blue", "purple"]);
   assert.deepEqual(SCREEN_THEMES.map((item) => item.id), [0, 1, 2, 3, 4, 5, 6]);
   assert.equal(SCREEN_THEME_DEFAULT, 2);
+  assert.equal(screenThemeName(5), "蓝色");
+  assert.equal(screenThemeName(9), "");
+  assert.equal(screenThemeColor(0), "#ff5252");
+  assert.equal(screenThemeColor(9), "");
+  if (!hasRepoPath("AC06/app/inc/screen.h")) return;
   const header = read("AC06/app/inc/screen.h");
   assert.match(header, /#define SCREEN_THEME_COUNT\s+7u/);
   const screen = read("AC06/app/src/screen.c");
@@ -54,7 +59,7 @@ test("七种颜色，顺序、默认值和颜色跟固件、屏幕工具一样",
   assert.deepEqual(tool[3].map((name) => name + "色"), SCREEN_THEMES.map((item) => item.name));
 });
 
-test("固件认这两条命令，未鉴权时拒绝（不在放行名单里）", () => {
+test("固件认这两条命令，未鉴权时拒绝（不在放行名单里）", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const wb2 = read("AC06/app/src/wb2.c");
   assert.match(wb2, /strcmp\(text, "SCRTHEMEGET"\) == 0 \|\| strncmp\(text, "SCRTHEMESET\\t", 12\) == 0/);
   assert.match(wb2, /"ACK SCRTHEME %u"/);

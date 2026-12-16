@@ -17,14 +17,14 @@
 #define M01_DEFAULT_OVERVOLTAGE_X10    (M01_RATED_VOLTAGE_V * 11u)
 #define M01_DEFAULT_UNDERVOLTAGE_X10   (M01_RATED_VOLTAGE_V * 9u)
 
-/* 每路功率上限（W）。默认 800；蓝牙 App（PLIMSET）和工程口（!ENG PLIM）可以按路改，
- * 存在用户页（service/src/port_cfg.c）。充电中这一路的有功功率连续 3 秒高于上限就
- * 断开这一路，停止原因 OVERPOWER（service/src/port_protect.c）。
- * TODO(M01-SCH)：可设范围的上限和电流硬上限要按继电器、保险和线径的额定值定，
- * 现在是暂定值。 */
+/* 单个物理口的默认功率与上限（W）。PB12 在启动时锁定机型。
+ * 并充逻辑口限额为组内设置之和，各物理口仍须遵守本机型上限。
+ * 超过限值连续 3 秒停该组，原因 OVERPOWER。电流硬上限独立判断。 */
 #define M01_POWER_LIMIT_DEFAULT_W      800u
 #define M01_POWER_LIMIT_MIN_W          50u
-#define M01_POWER_LIMIT_MAX_W          2000u
+#define M01_POWER_LIMIT_MAX_W          800u
+#define M02_POWER_LIMIT_DEFAULT_W      1500u
+#define M02_POWER_LIMIT_MAX_W          1500u
 /* 每路电流硬上限（A），不可设。连续 500 ms 高于它立即断开这一路。 */
 #define M01_PORT_CURRENT_MAX_A         12.0f
 
@@ -195,8 +195,14 @@
 #define M01_WIFI_RETRY_MAX_MS       600000u
 #define M01_WIFI_RETRY_JITTER_PCT   20u
 /* WiFi 断线的兜底查询：模组的 +EVENT:WIFI_DISCONNECT 可能丢（串口丢字节、模组正忙），每隔
- * 这么久发一次 AT+WJAP? 核对。5 秒：断线最迟 5 秒看出来（串口被占着时顺延）。 */
+ * 这么久发一次 AT+WJAP? 核对。5 秒：断线最迟 5 秒看出来（串口被占着时顺延）。
+ * 3.07.03：OCPP 走 WiFi 在线时改成每 M01_WIFI_QUERY_ONLINE_MS 只问一条（AT+WRSSI，不认它的
+ * 模组问 AT+WJAP?），而且只在平台连接空着、上一条 AT 回完时问，免得和平台收发抢串口；后台
+ * 扫描 AT+WSCAN 在线时不发，问不到信号强度 App 上留着上次的值。模组版本补问、拨码 1 的
+ * 定期核验在线时也不少于这个间隔、只在空着时发。这时掉线靠 +EVENT:WIFI_DISCONNECT、套接字的
+ * 断开事件，事件丢了由 OCPP 的 Ping / 心跳发现。OCPP 一断就恢复每 5 秒一次。 */
 #define M01_WIFI_QUERY_MS           5000u
+#define M01_WIFI_QUERY_ONLINE_MS    60000u
 /* AT+WJAP 发出去之后，或者模组自己报"正在连"之后，这么久还没拿到 IP 就算这一次没成。
  * 模组手册里 AT+WJAP 的超时是 20 秒。 */
 #define M01_WIFI_JOIN_LIMIT_MS      20000u
@@ -218,6 +224,39 @@
  * AT+WJAP 会占住射频十几秒，手机那边的数据会卡住，甚至断开；人一般几分钟就用完 App 走开，
  * 推 5 分钟够用，手机一直连着也不至于让 WiFi 永远不重连。手机发的 WJOIN / WSAVE 不推。 */
 #define M01_NET_LINKED_DEFER_MS     300000u
+
+/* ---- 拨码第 1 位：蓝牙 / WiFi 二选一，运行中实时切换（3.07；app/src/wb2.c，状态机在
+ * service/src/radio_mode.c，说明见 M01/文档/03-方案/M01-计费与刷卡.md 第 1 节） ----
+ * OFF = 蓝牙模式：模组只广播蓝牙，WiFi 和走 WiFi 的 OCPP 关；ON = WiFi 模式：模组只走 WiFi，
+ * 蓝牙广播关。4G 照旧：拨码 1 = ON 且 4G 开关开着才启动，和模组的二选一无关。
+ * M01_RADIO_EXCLUSIVE 只给主机仿真用：老的仿真场景（手机蓝牙和 WiFi / OCPP 同时在线）编成 0，
+ * WiFi 模式下不关蓝牙、不核验。固件一律是 1，不要改。 */
+#ifndef M01_RADIO_EXCLUSIVE
+#define M01_RADIO_EXCLUSIVE         1
+#endif
+/* 去抖：每 50 ms 读一次 PC2（不延时），连续 6 次（300 ms）一样才认。拨码的触点抖动在几毫秒
+ * 到几十毫秒，300 ms 足够，人拨完不到半秒就开始切换。 */
+#define M01_DIP_SAMPLE_MS           50u
+#define M01_DIP_STABLE_N            6u
+/* 切换以后的核验（模组回 AT+BLEMODE?：蓝牙模式要 0、WiFi 模式要 9；蓝牙模式还要 WiFi 已断开，
+ * WiFi 模式还要模组对热点连接有回音）：
+ *   第一次核验在动作发出后 3 秒，之后每 2 秒一次；一次查询最多等 1 秒应答。
+ *   蓝牙模式 20 秒内、WiFi 模式 60 秒内（含一次 AT+WJAP 最长 20 秒和平台连接占住的时间）
+ *   没核验通过，就复位模组（M01 的 J6 没有复位脚：+++、空行、AT+RST，再等 1.5 秒启动），
+ *   复位后重新拉起这个模式再核验。第 n 次复位后先等 5 × 2^(n-1) 秒（5、10、20 秒）。
+ *   一轮最多复位 3 次；还不行歇 5 分钟再来一轮，一直重试，不要求整机断电。
+ *   生效以后 WiFi 模式每 60 秒再核验一次（蓝牙模式由广播看护管）；OCPP 走 WiFi 在线时这次核验
+ *   只在平台连接空着时问 AT+BLEMODE?，不回、回 ERROR 不算没生效（3.07.03），切换之后的核验照旧。 */
+#define M01_RADIO_CHECK_FIRST_MS    3000u
+#define M01_RADIO_CHECK_MS          2000u
+#define M01_RADIO_CHECK_REPLY_MS    1000u
+#define M01_RADIO_VERIFY_BLE_MS     20000u
+#define M01_RADIO_VERIFY_WIFI_MS    60000u
+#define M01_RADIO_RESET_LIMIT_MS    15000u
+#define M01_RADIO_BACKOFF_MS        5000u
+#define M01_RADIO_RESET_MAX         3u
+#define M01_RADIO_HOLD_MS           300000u
+#define M01_RADIO_STEADY_MS         60000u
 
 /* OCPP 重连（WebSocket，走 WiFi 的 AT+SOCKET 或 4G）。
  *   - 链路好了才连：WiFi 拿到 IP（+EVENT:WIFI_GOT_IP 或 +WJAP:3），或者 4G 拨通。链路一恢复
@@ -244,7 +283,8 @@
  *     这条连接以后都用 Heartbeat 探。最坏 90 + 10 + 10 秒发现断线。
  *   - 连着 M01_OCPP_CALL_MISS_MAX 条 CALL 都没有应答（各自超时），中间平台一个字节都没回：
  *     不等探测，直接重连。起充报文前 3 次超时是立即重发的，3 次都没回正好重连，重新注册后
- *     再发同一笔交易。心跳本来就是一条没回就重连。 */
+ *     再发同一笔交易。心跳没回、等它的 10 秒里平台也一个字节都没来，就重连；来过字节（连接是
+ *     通的，只是这条应答丢了）按一条没回的 CALL 算（3.07.03，原来心跳一条没回就重连）。 */
 #define M01_OCPP_PROBE_IDLE_MS      90000u
 #define M01_OCPP_PONG_WAIT_MS       10000u
 #define M01_OCPP_CALL_MISS_MAX      3u
@@ -294,8 +334,16 @@
 #define M01_OCPP_CALL_GAP_MS            100u
 #define M01_OCPP_BLE_FIRST_MS           300u
 
+/* 继电器动作前后，WiFi 模组的串口上先不发新的套接字命令（3.07.03 真机日志）：平台远程起充时，
+ * 桩回 RemoteStartTransaction 的应答、发 StartTransaction 正好落在继电器吸合的那几十毫秒里，
+ * 四次里四次这一条 AT+SOCKETSEND 出事（命令被模组当成 "Unknown cmd"、'>' 或 OK 没收到、平台
+ * 收到坏帧把连接关掉），别的时候的收发从不出错。从“有人要起 / 停”（charge_control_start / stop
+ * 登记）和“充电任务向安全任务提继电器请求”这两个时刻起各让开这么久；充电任务 50 ms 一拍，
+ * 所以应答最多晚 0.25 秒左右。只管 WiFi 模组这条串口，4G 不让。 */
+#define M01_RELAY_QUIET_MS              200u
+
 /* 版本号 */
 /* M01 的版本号从 1.0.0 起，来历见 M01/文档/08-实施报告/M01-来历与沿革.md。 */
-#define M01_FW_VERSION         "3.07.00"
+#define M01_FW_VERSION         "3.08.00"
 
 #endif

@@ -21,7 +21,7 @@
  * 解析时补不补零一样：3.1.0 = 3.01.00，3.01 = 3.01.00。不手改：来源是仓库根的 VERSION，
  * tools/version/set_version.py 改，check_version.py 和测试会核对。M01 自己的版本号到 1.3.6 为止，
  * 所以能力表里的 since 都是 1.x，3.x 的固件比它们都新；现场 1.3.x 的桩连这个 App 都提示"固件比 App 旧"。 */
-export const APP_VERSION = "3.07";
+export const APP_VERSION = "3.08";
 
 /* ACK SYS 第 11 个字段（能力位）从这一版固件起有。更早的（含 1.3.3）只能按版本号查能力表。 */
 export const CAPS_FIELD_SINCE = "1.3.4";
@@ -86,6 +86,15 @@ export const CAPS = [
    * 固件 3.05.01 起才有；3.x 的固件都报能力位，since 只给没有能力位的老固件用，又不能晚于 App 版本，
    * 所以写 3.05.00（3.05.00 的测试固件报的是 3FFF，没有这一位，照位走）。 */
   { key: "ocppMode", bit: 14, since: "3.05.00" },
+  /* 固件 3.07.01 起真有，since 写 3.07.00 的理由同上一项（已发布的 3.07.00 报 7FFF，照位走）。
+   * 主板联网开关（拨码 1）运行中拨就生效，关着是蓝牙模式、开着是 WiFi 模式（蓝牙关掉）。蓝牙模式下
+   * WIFISWSET、OCPPSWSET、LTESET、WJOIN 回 OK 只存不联网，WSCAN 照扫，*GET 回保存的开关。
+   * 没有时：联网开关关着这些设置都回 FAIL，App 不发，提示打开开关后重新上电（老规则）。 */
+  { key: "dipLive", bit: 15, since: "3.07.00" },
+  /* M02 屏幕的端口二维码。机型和此能力同时满足才允许读写。 */
+  { key: "portQr", bit: 16, since: "3.08.00" },
+  { key: "dwinPanel", bit: 17, since: "3.08.00" },
+  { key: "digitalPanel", bit: 18, since: "3.08.00" },
 ];
 
 const CAP_BY_KEY = Object.fromEntries(CAPS.map((cap) => [cap.key, cap]));
@@ -176,7 +185,20 @@ export function supports(state, key) {
   return true;
 }
 
-/* 这一项从哪一版起有。界面上写"请升级到 {need}"。 */
+/* 外设由主板声明，不能用版本号同时推断两种互斥的硬件。 */
+export function reportedPanel(state, type) {
+  if (!state?.known) return "";
+  if (state.bits !== null) {
+    const dwin = supports(state, "dwinPanel");
+    const digital = supports(state, "digitalPanel");
+    if (dwin || digital) return dwin && digital ? "" : dwin ? "dwin" : "digital";
+  }
+  /* 3.08 之前只有数字板 M01。3.08.00 联调固件未声明外设，不自动选择。 */
+  if (type === "m01" && compareVersion(state.parts, "3.08.00") < 0) return "digital";
+  return compareVersion(state.parts, "3.08.00") === 0 ? "pilot" : "";
+}
+
+/* 这一项从哪一版起有。 */
 export function capSince(key) {
   const cap = CAP_BY_KEY[key];
   if (!cap) throw new Error("unknown capability: " + key);

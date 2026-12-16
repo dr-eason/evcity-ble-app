@@ -1,19 +1,10 @@
-/* 合并后的 App 认两种桩：AC06 汽车充电桩、M01 摩托车充电桩。这里只放规则，不碰界面和蓝牙，
- * 主机测试在 test/devtype.test.mjs。
- *
- * 认的顺序：
- *   1. 连接前看广播名：EVC 开头，第 4 个字符是 M 就是 M01，是 _ 就按 AC06 算（EVC_ 加 6 位）。
- *      M01 现在的广播名是 EVCM_ 加 6 位（11 个字符，例 EVCM_A1B2C3）；EVCM 加 6 位（没有下划线，
- *      60fcf5d 那版测试固件）也是 M01。还没重刷的老 M01 是 EVC_ 加 6 位，和 AC06 一样，所以 _
- *      只是“多半是 AC06”。
- *   2. 连上以后看第一行状态（手机那一层连上就发 STATUS，鉴权之前也回）：STAT 开头是 AC06，
- *      ACK SYS 加制表符是 M01。这一条说了算，和名字对不上时按它转到对的模块。
- *   3. 按地址记住连上后认出来的类型（dev-type:<地址>）。名字说不清（EVC_ 或者认不出）时，
- *      下次扫描用记住的。
- */
+/* 广播名先选机型。连接后以 ACK SYS 第 12 字段为准，旧 M01 只有 ACK SYS /
+ * ACK PORTS。原生桥给的 m01 仅指分帧协议，M01、M02 共用这套协议和固件。
+ * 老 M01 与 AC06 都曾广播 EVC_，按地址记住连上后识别出的机型。 */
 
 export const TYPE_AC06 = "ac06";
 export const TYPE_M01 = "m01";
+export const TYPE_M02 = "m02";
 export const TYPE_UNKNOWN = "unknown";
 
 /* 本地存储里记类型的键。AC06、M01 两个模块都不用这个前缀，不会串。 */
@@ -22,7 +13,8 @@ export const TYPE_KEY_PREFIX = "dev-type:";
 /* 扫描页卡片上的标签（中文是翻译的键，packs-merge.js 里 13 种语言都有）。 */
 export const TYPE_LABELS = {
   ac06: "汽车充电桩",
-  m01: "摩托车充电桩",
+  m01: "摩托车充电桩 M01",
+  m02: "摩托车充电桩 M02",
   unknown: "连接后识别",
 };
 
@@ -30,23 +22,37 @@ export const TYPE_LABELS = {
 export function typeFromName(name) {
   const up = String(name == null ? "" : name).toUpperCase();
   if (up.length < 4 || up.indexOf("EVC") !== 0) return TYPE_UNKNOWN;
+  /* 下划线不可省略，旧 M01 测试版 EVCM 加六位 SN 也可能以 02 开头。 */
+  if (up.startsWith("EVCM02_")) return TYPE_M02;
   const fourth = up.charAt(3);
   if (fourth === "M") return TYPE_M01;
   if (fourth === "_") return TYPE_AC06;
   return TYPE_UNKNOWN;
 }
 
-/* 连上后：看一行状态。认不出返回 ""（不是状态行，接着等）。
- * ACK PORTS 也只有 M01 发，一起认。 */
-export function typeFromStatus(line) {
+export function isMotorcycle(type) {
+  return type === TYPE_M01 || type === TYPE_M02;
+}
+
+/* 只有第 12 字段能区分 M01、M02。第 10 字段是热点名，第 11 字段是能力位。 */
+export function sysModel(fields) {
+  const model = (fields[12] || "").trim().toLowerCase();
+  return isMotorcycle(model) ? model : "";
+}
+
+/* 没有型号的旧 SYS、PORTS 只能判断协议，保留广播或此前 SYS 确认过的 M02。 */
+export function typeFromStatus(line, current) {
   const text = String(line == null ? "" : line);
-  if (text.indexOf("STAT ") === 0) return TYPE_AC06;
-  if (text.indexOf("ACK SYS\t") === 0 || text.indexOf("ACK PORTS\t") === 0) return TYPE_M01;
-  return "";
+  if (text.startsWith("STAT ")) return TYPE_AC06;
+  if (text.startsWith("ACK SYS\t")) {
+    const model = sysModel(text.split("\t"));
+    if (model) return model;
+  } else if (!text.startsWith("ACK PORTS\t")) return "";
+  return current === TYPE_M02 ? TYPE_M02 : TYPE_M01;
 }
 
 export function isKnownType(type) {
-  return type === TYPE_AC06 || type === TYPE_M01;
+  return type === TYPE_AC06 || isMotorcycle(type);
 }
 
 function storeOf(storage) {
@@ -87,12 +93,10 @@ export function rememberType(addr, type, storage) {
   }
 }
 
-/* 扫描页上这一台按哪种显示、点了交给哪个模块。
- * EVCM 开头（EVCM_ 加 6 位，或者测试固件的 EVCM 加 6 位）只有 M01 会发，直接认；
- * EVC_ 和认不出的名字先看记住的。 */
+/* 同地址切换拨码后，明确的 M 系列广播名优先于上次连接的记录。 */
 export function deviceType(item, storage) {
   const byName = typeFromName(item && item.name);
-  if (byName === TYPE_M01) return TYPE_M01;
+  if (isMotorcycle(byName)) return byName;
   const saved = rememberedType(item && item.addr, storage);
   if (saved) return saved;
   return byName;
@@ -100,11 +104,11 @@ export function deviceType(item, storage) {
 
 /* 连上后认出来的类型和点的时候用的不一样，要不要换模块。 */
 export function needsSwitch(routed, detected) {
-  return isKnownType(detected) && routed !== detected;
+  return isKnownType(detected) && (!isKnownType(routed) || profileFor(routed) !== profileFor(detected));
 }
 
 /* 手机那一层（MainActivity.setProfile / BleLink.setProfile）用的行首表名字。
  * 认不出的先按 AC06 的表连（它的 knownLine 也放行 ACK 开头的行），连上后按状态行换。 */
 export function profileFor(type) {
-  return type === TYPE_M01 ? TYPE_M01 : TYPE_AC06;
+  return isMotorcycle(type) ? TYPE_M01 : TYPE_AC06;
 }

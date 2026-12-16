@@ -252,3 +252,18 @@ test("App.vue：命令都从队列走；直接 send 的只有固件升级的数�
   /* 每秒那一拍：队列不空就不轮询。 */
   assert.match(script, /if \(!linkReady\.value \|\| gateState\.value !== "ok" \|\| otaBusy\.value \|\| !queue\.idle\(\)\) return;\s*if \(page\.value === "port"\) pollPort\(\);/);
 });
+
+test("发送前切换机型：拒发的命令立即结束，不堵住后面的读取", async () => {
+  const sent = [];
+  const queue = createQueue({ send(command) {
+    if (command.startsWith("PLIMSET\t")) return false;
+    sent.push(command);
+  } });
+  const first = queue.ask("PLIMGET", () => true, 100);
+  const blocked = queue.ask("PLIMSET\t1\t1500", () => true, 100);
+  const last = queue.ask("STATUS", () => true, 100);
+  queue.feed("first");
+  assert.deepEqual(sent, ["PLIMGET", "STATUS"]);
+  queue.feed("last");
+  assert.deepEqual(await Promise.all([first, blocked, last]), ["first", null, "last"]);
+});

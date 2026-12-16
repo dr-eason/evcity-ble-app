@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  NET_OFF_NOTE, SCAN_LIMIT_MS, SCAN_LOST_NOTE, createWifiScan, netSwitchOff, parseApLine, refusedNote,
+  NET_OFF_NOTE, NET_SAVE_NOTE, SCAN_LIMIT_MS, SCAN_LOST_NOTE, WIFI_SAVED_NOTE, WIFI_SCAN_SAVE_NOTE, createWifiScan,
+  netSaveOnly, netSwitchOff, parseApLine, refusedNote, scanGate,
 } from "../src/m01/wifi-setup.js";
 import { parsePay } from "../src/m01/ports.js";
 import { translate, languages } from "../src/m01/i18n.js";
@@ -53,6 +54,64 @@ test("主板联网开关：PAYGET 读到关着才算，没读到不挡", () => {
     assert.notEqual(translate(id, NET_OFF_NOTE), NET_OFF_NOTE, id);
     assert.notEqual(translate(id, SCAN_LOST_NOTE), SCAN_LOST_NOTE, id);
   }
+});
+
+test("有 dipLive 的固件（M01 3.07.01 起）：联网开关关着是蓝牙模式，设置照发、只存，页上说明，不说要重新上电", () => {
+  const off = parsePay("ACK PAY\t2\t1\t10\t1\t100\t300\t-\t10\t3600");
+  const on = parsePay("ACK PAY\t3\t1\t10\t1\t100\t300\t-\t10\t3600");
+  assert.equal(netSwitchOff(true, off, true), false);
+  assert.equal(netSaveOnly(true, off, true), true);
+  assert.equal(netSaveOnly(true, on, true), false);
+  assert.equal(netSaveOnly(true, off, false), false);
+  assert.equal(netSaveOnly(false, off, true), false);
+  assert.equal(netSaveOnly(true, null, true), false);
+  assert.ok(!/拨码|重新上电后/.test(NET_SAVE_NOTE) && /不用重新上电/.test(NET_SAVE_NOTE));
+  for (const { id } of languages) {
+    if (id === "zh") continue;
+    assert.notEqual(translate(id, NET_SAVE_NOTE), NET_SAVE_NOTE, id);
+    assert.notEqual(translate(id, WIFI_SAVED_NOTE), WIFI_SAVED_NOTE, id);
+  }
+  /* App：能力位决定用哪条规则；ACK WJOIN OK 在蓝牙模式下当“已保存”，不等 25 秒的连接结果。 */
+  assert.match(vue, /netSwitchOff\(payKnown\.value, pay, can\("dipLive"\)\)/);
+  assert.match(vue, /netSaveOnly\(payKnown\.value, pay, can\("dipLive"\)\)/);
+  const at = vue.indexOf('if (name === "WJOIN")');
+  const body = vue.slice(at, vue.indexOf("\n  }\n", at));
+  assert.match(body, /netSave\.value/);
+  assert.match(body, /WIFI_SAVED_NOTE/);
+});
+
+test("拨码 OFF（联网开关关着）时搜索热点：有 dipLive 的固件照发 WSCAN（只扫描、不连接），老固件照旧不发", () => {
+  const off = parsePay("ACK PAY\t2\t1\t10\t1\t100\t300\t-\t10\t3600");
+  const on = parsePay("ACK PAY\t3\t1\t10\t1\t100\t300\t-\t10\t3600");
+  /* 新固件（dipLive + wscanAnytime）：蓝牙模式，WiFi 开关开着关着都发。 */
+  for (const wifiOn of [false, true]) {
+    assert.equal(scanGate(netSwitchOff(true, off, true), wifiOn, true), null, "dipLive wifiOn=" + wifiOn);
+  }
+  /* 老固件（3.07.00 及以前，没有 dipLive）：联网开关关着不发，提示开关关着（桩会回 FAIL）。 */
+  for (const wifiOn of [false, true]) {
+    assert.equal(scanGate(netSwitchOff(true, off, false), wifiOn, true), "net", "old wifiOn=" + wifiOn);
+  }
+  /* 还没读到联网开关、或开关开着：照常发；1.3.2 以前的固件 WiFi 开关关着仍要先开 WiFi。 */
+  assert.equal(scanGate(netSwitchOff(false, off, false), true, true), null);
+  assert.equal(scanGate(netSwitchOff(true, on, false), false, true), null);
+  assert.equal(scanGate(netSwitchOff(true, on, false), false, false), "scanOff");
+  assert.equal(scanGate(netSwitchOff(true, on, false), true, false), null);
+  /* WiFi 页在蓝牙模式下的说明：说清楚能搜索、只搜索不连接，不说要重新上电；12 种语言都有。 */
+  assert.match(WIFI_SCAN_SAVE_NOTE, /可以搜索热点/);
+  assert.match(WIFI_SCAN_SAVE_NOTE, /只搜索、不连接/);
+  assert.ok(!/重新上电|打不开/.test(WIFI_SCAN_SAVE_NOTE));
+  for (const { id } of languages) {
+    if (id === "zh") continue;
+    assert.notEqual(translate(id, WIFI_SCAN_SAVE_NOTE), WIFI_SCAN_SAVE_NOTE, id);
+  }
+  /* App：scanWifi 按 scanGate 决定发不发，“net” 才说 NET_OFF_NOTE；WiFi 页蓝牙模式下的说明用这一句。 */
+  const at = vue.indexOf("function scanWifi(");
+  const body = vue.slice(at, vue.indexOf("\n}\n", at));
+  assert.match(body, /scanGate\(netOff\.value, wifiOn\.value, can\("wscanAnytime"\)\)/);
+  assert.ok(body.indexOf('gate === "net"') < body.indexOf("NET_OFF_NOTE"));
+  assert.ok(body.indexOf("NET_OFF_NOTE") < body.indexOf('sendSet("WSCAN"'));
+  const idle = vue.slice(vue.indexOf("function wifiIdleNote("), vue.indexOf("\n}\n", vue.indexOf("function wifiIdleNote(")));
+  assert.match(idle, /if \(netSave\.value\) return WIFI_SCAN_SAVE_NOTE;/);
 });
 
 test("App：联网开关关着时开 WiFi、开 OCPP、搜索、连接都不发命令，直接说原因；FAIL 也说原因", () => {

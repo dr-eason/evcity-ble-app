@@ -16,13 +16,16 @@ import { languages, translate } from "../src/i18n.js";
 import { scrLangPacks } from "../src/packs-scrlang.js";
 import { parseAuthLine, resendable } from "../src/auth.js";
 
+import { hasRepoPath, readRepoText as read } from "./helpers/repo-paths.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
 
 test("五种语言，顺序和固件、屏幕工具一样", () => {
   assert.deepEqual(SCREEN_LANGS.map((item) => item.code), ["EN", "ES", "PT", "FR", "ZH"]);
   assert.deepEqual(SCREEN_LANGS.map((item) => item.id), [0, 1, 2, 3, 4]);
+  assert.equal(screenLangName(4), "中文");
+  assert.equal(screenLangName(9), "");
+  if (!hasRepoPath("AC06/app/src/screen_lang_tab.h")) return;
   const tab = read("AC06/app/src/screen_lang_tab.h");
   assert.match(tab, /#define LANG_COUNT\s+5u/);
   assert.match(tab, /#define LANG_ZH\s+4u/);
@@ -44,7 +47,7 @@ test("五种语言，顺序和固件、屏幕工具一样", () => {
   assert.equal(screenLangName(9), "");
 });
 
-test("固件认这两条命令，未鉴权时拒绝（不在放行名单里）", () => {
+test("固件认这两条命令，未鉴权时拒绝（不在放行名单里）", { skip: !hasRepoPath("AC06/app/src/wb2.c") }, () => {
   const wb2 = read("AC06/app/src/wb2.c");
   assert.match(wb2, /strcmp\(text, "SCRLANGGET"\) == 0 \|\| strncmp\(text, "SCRLANGSET\\t", 11\) == 0/);
   assert.match(wb2, /"ACK SCRLANG %u"/);

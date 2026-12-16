@@ -83,6 +83,10 @@
     heartbeatTime: function (on) { ble("heartbeatTime", [!!on]); },
     /* 合并后（AC06 + M01）：这次连的是哪种桩，"ac06" / "m01"，原生按它选行首表。 */
     setProfile: function (which) { ble("setProfile", [which === "m01" ? "m01" : "ac06"]); },
+    /* 界面皮肤切换：把皮肤的背景色（#RRGGBB）和是否浅色底告诉原生壳，同步安全区背景与系统状态栏文字深浅。 */
+    setSystemBar: function (hex, lightBar) {
+      post("setSystemBar", [hex == null ? "" : String(hex), !!lightBar]);
+    },
     /* 一键配置导出（2.8.0）：原生写临时文件，再打开「文件」App 的导出窗口；结果用 onBle({t:"export"}) 回来。
      * 不走 Mock：模拟器上也是真的存文件。 */
     exportFile: function (name, text) {

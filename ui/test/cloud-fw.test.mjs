@@ -162,6 +162,7 @@ test("href：只认 /files/ 下的绝对路径，不带 ..，要在指定目录�
   assert.ok(!hrefOk(""));
   assert.equal(cloudDir("ac06"), "AC06");
   assert.equal(cloudDir("m01"), "M01");
+  assert.equal(cloudDir("m02"), "M01");
   assert.equal(CLOUD_BASE, "http://ftp.evcity.cc:8088");
   assert.equal(cloudUrl(cloudDirPath("ac06")), "http://ftp.evcity.cc:8088/files/AC06/");
   assert.ok(!cloudUrl(cloudDirPath("ac06")).includes("8.210.219.113"), "旧 IP 不再用");
@@ -440,9 +441,9 @@ test("App.vue / M01App.vue：固件升级页都挂了 CloudFw，kind 各是各�
     const ota = template.slice(from, template.indexOf("</section>", from));
     /* 只挂一处，在固件升级页里；「选择固件文件」在它的插槽里，两个按钮并排。 */
     assert.equal(template.split("<CloudFw").length, 2, file);
-    const m = ota.match(/<CloudFw kind="(\w+)" :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">\s*<button class="ghost" @click="pickFirmware">\{\{ t\('选择固件文件'\) \}\}<\/button>\s*<\/CloudFw>/);
+    const m = ota.match(/<CloudFw (kind="ac06"|:kind="deviceType") :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">\s*<button class="ghost" @click="pickFirmware">\{\{ t\('选择固件文件'\) \}\}<\/button>\s*<\/CloudFw>/);
     assert.ok(m, file);
-    assert.equal(m[1], kind, file);
+    assert.equal(m[1], kind === "m01" ? ':kind="deviceType"' : 'kind="ac06"', file);
 
     const script = vue.slice(vue.indexOf("<script setup>"));
     /* 本机文件：读完交给 loadFirmwareBytes。 */
@@ -454,7 +455,7 @@ test("App.vue / M01App.vue：固件升级页都挂了 CloudFw，kind 各是各�
     assert.match(cloud, /if \(otaBusy\.value \|\| !got \|\| !got\.bytes\) return;\s*loadFirmwareBytes\(got\.name, got\.bytes\);/);
     /* 检查一项没少：大小、类型、分区 / 向量表；通过后停在 "file"，等「开始升级」。 */
     const load = script.slice(script.indexOf("function loadFirmwareBytes("), script.indexOf("function acceptDowngrade("));
-    assert.ok(load.includes(`firmwareTypeError("${kind}", image)`), file);
+    assert.ok(load.includes(kind === "m01" ? "firmwareTypeError(props.deviceType, image, otaPanel.value)" : 'firmwareTypeError("ac06", image)'), file);
     assert.ok(load.includes(check), file);
     assert.match(load, /size < 8 \|\| size > /);
     assert.match(load, /otaPhase\.value = "file";/);
