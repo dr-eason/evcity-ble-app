@@ -63,6 +63,7 @@ async function setup({ count = 10, type = "M02", caps = "100FF", layout = "class
   app.click("设置");
   await advance(800);
   async function open() {
+    if (!app.text().includes("屏幕二维码")) { app.click("平台配置"); await advance(); }
     app.click("屏幕二维码");
     await advance(1000);
   }
@@ -81,10 +82,15 @@ async function setup({ count = 10, type = "M02", caps = "100FF", layout = "class
   return { app, state, open, edit, scan, report() { line(sys()); } };
 }
 
-test("仅有屏幕码能力的 M02 有二维码配置入口，每套布局按 5 路显示", async () => {
-  for (const params of [{ type: "M01" }, { caps: "FFFF" }, { caps: "" }, { count: 3 }]) {
-    const { app } = await setup(params);
-    assert.ok(!app.text().includes("屏幕二维码"));
+test("仅支持屏幕码的 M02 可以读写，每套布局按 5 路显示", async () => {
+  for (const params of [{ type: "M01" }, { caps: "4FFFF" }, { caps: "FFFF" }, { caps: "" }, { count: 3 }]) {
+    const { app, open } = await setup(params);
+    if (params.type === "M01") assert.ok(!app.text().includes("屏幕二维码"));
+    else {
+      await open();
+      assert.ok(app.text().includes("需 M02 迪文屏固件支持"));
+      assert.equal(app.inputs().length, 0);
+    }
     assert.ok(!app.sent.some((cmd) => cmd.startsWith("PQR")));
     app.close();
   }
@@ -193,4 +199,65 @@ test("扫码以本机当前配置为准，旧默认码无效，自定义码只�
   assert.ok(app.sent.includes("PORTGET\t2"));
   assert.ok(!app.sent.some((s) => s.startsWith("START\t")));
   app.close();
+});
+
+test("M02 迪文屏 10 路扫码只填对应草稿，整组保存后逐口核对", async () => {
+  const { app, state, open } = await setup({ caps: "3FFFF" });
+  state.current[4] = "keep";
+  await open();
+  assert.equal(app.byClass("qr-scan").length, 10);
+  async function capture(port, text, error = "") {
+    app.byClass("qr-scan")[port - 1].props.onClick();
+    window.__evcScan.done(state.scanner, text, error);
+    await advance();
+  }
+  await capture(1, "first");
+  await capture(10, "last");
+  await capture(10, "first");
+  assert.ok(app.text().includes("不同端口不能使用相同的二维码"));
+  await capture(10, "a".repeat(48));
+  assert.ok(app.text().includes("请检查二维码内容和长度"));
+  await capture(10, "", "denied");
+  assert.ok(app.text().includes("请检查相机权限"));
+  await capture(10, "", "cancel");
+  assert.equal(app.inputs()[10].value, "last");
+  assert.ok(!app.sent.some((s) => s.startsWith("PQRSET")));
+  app.click("保存");
+  await advance(1500);
+  assert.ok(app.text().includes("保存成功"));
+  assert.deepEqual(state.current, ["first", "", "", "", "keep", "", "", "", "", "last"]);
+  assert.deepEqual(app.sent.filter((s) => s.startsWith("PQRSAVE")), ["PQRSAVE\t10"]);
+  assert.deepEqual(app.sent.filter((s) => s.startsWith("PQRGET")).slice(10),
+    Array.from({ length: 10 }, (_, i) => "PQRGET\t10\t" + (i + 1)));
+  app.click("重新读取");
+  await advance(1000);
+  assert.equal(app.inputs()[1].value, "first");
+  assert.equal(app.inputs()[10].value, "last");
+  app.byClass("qr-scan")[9].props.onClick();
+  app.click("返回");
+  window.__evcScan.done(state.scanner, "late", "");
+  await advance();
+  await open();
+  assert.equal(app.inputs()[10].value, "last");
+  app.close();
+});
+
+test("M02 屏幕二维码仅在平台配置，M01 保留网络与平台", async () => {
+  const { app } = await setup();
+  assert.match(app.text(), /充电设置.*平台配置.*OCPP上报版本号.*屏幕二维码.*保护与时间/s);
+  assert.equal(app.text().split("屏幕二维码").length, 2);
+  app.close();
+  const cockpit = (await setup({ layout: "cockpit" })).app;
+  cockpit.click("充电设置");
+  await advance();
+  assert.ok(!cockpit.text().includes("屏幕二维码"));
+  cockpit.click("平台配置");
+  await advance();
+  cockpit.click("屏幕二维码");
+  await advance(1000);
+  assert.equal(cockpit.byClass("qr-port").length, 10);
+  cockpit.close();
+  const m01 = (await setup({ type: "M01" })).app;
+  assert.ok(m01.text().includes("网络与平台") && !m01.text().includes("平台配置"));
+  m01.close();
 });

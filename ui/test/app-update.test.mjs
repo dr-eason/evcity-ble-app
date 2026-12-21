@@ -138,7 +138,7 @@ async function flush() {
 test("扫描页：scan-dock 里隐私协议下面是 App 版本（能点）和不显眼的 Power by 一行", async () => {
   const vue = read(resolve(ui, "src/App.vue"));
   const scan = vue.slice(vue.indexOf(`<section v-if="page === 'scan'"`), vue.indexOf(`<section v-else-if="page === 'charge'"`));
-  assert.match(scan, /<button class="privacy-link"[^>]*>[^<]*<\/button>\s*(?:<!--[^]*?-->\s*)?<p class="appver scan-ver" role="button" tabindex="0"[^>]*@click="checkAppUpdate"[^>]*>\{\{ t\('App 版本'\) \}\} <bdi dir="ltr">\{\{ appVersionShort \}\}<\/bdi> <bdi dir="ltr">·<\/bdi> \{\{ t\('热更新'\) \}\} <bdi dir="ltr">\{\{ h5RevText \}\}<\/bdi><\/p>\s*<p class="powerby"[^>]*>Power by EVCITY &amp;&amp; GCSS<\/p>\s*<\/div>\s*<\/section>/);
+  assert.match(scan, /<button class="privacy-link"[^>]*>[^<]*<\/button>\s*(?:<!--[^]*?-->\s*)?<p class="appver scan-ver" role="button" tabindex="0"[^>]*@click="checkAppUpdate"[^>]*>\{\{ t\('App 版本'\) \}\} <bdi dir="ltr">\{\{ appVersionShort \}\}<\/bdi> <bdi dir="ltr">·<\/bdi> \{\{ t\('热更新'\) \}\} <bdi dir="ltr">\{\{ h5RevTextFooter \}\}<\/bdi><\/p>\s*<p class="powerby"[^>]*>Power by EVCITY &amp;&amp; GCSS<\/p>\s*<\/div>\s*<\/section>/);
   /* 设备列表在 dock 外面：dock 不滚、不 fixed，列表自己滚 */
   assert.ok(scan.indexOf('class="scan-list"') < scan.indexOf('class="scan-dock"'));
   assert.match(vue, /\.scan-dock \{ flex: none;[^}]*\}/);
@@ -657,26 +657,30 @@ test("接口层：安装包的桥一次都不调；查询 30 秒超时；取消�
 
 /* ---- 页面 ---- */
 
-test("页面：扫描页的版本后面接「· 热更新 rN」，「·」和 rN 在 bdi[dir=ltr] 里；首页、关于页、M01 关于页的写法一样", async () => {
+test("页面：扫描页和充电页底部用「热更新 (rN)」，括号在同一个 bdi 里，关于页不变", async () => {
   const app = await mountShell({});
   await flush();
   const ver = app.byClass("scan-ver")[0];
-  assert.match(app.text(), /App 版本 (V\d[\d.]*|—) · 热更新 r0/);
+  assert.match(app.text(), /App 版本 (V\d[\d.]*|—) · 热更新 \(r0\)/);
   const bdis = ver.children.filter((n) => n.tag === "bdi");
   assert.equal(bdis.length, 3);
   for (const b of bdis) assert.equal(b.props.dir, "ltr");
   assert.equal(bdis[1].children[0].text, "·");
-  assert.equal(bdis[2].children[0].text, "r0");
+  assert.equal(bdis[2].children[0].text, "(r0)");
   /* 点了仍然是检查更新。 */
   assert.equal(typeof ver.props.onClick, "function");
   app.close();
   const vue = read(resolve(ui, "src/App.vue"));
   const tail = ` <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi>`;
-  assert.equal(vue.split(tail).length, 4, "扫描页底部、首页底部、设置 → 关于 三处");
-  assert.ok(vue.includes(`<p class="appver" @click="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi>` + tail + `</p>`));
+  const footer = tail.replace("h5RevText", "h5RevTextFooter");
+  assert.equal(vue.split(footer).length, 3, "经典皮肤的扫描页和充电页底部");
+  assert.equal(vue.split(':h5-rev-text="h5RevTextFooter"').length, 3, "其他皮肤的扫描页和充电页底部");
+  assert.ok(vue.includes(`<p class="appver" @click="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi>` + footer + `</p>`));
   assert.ok(vue.includes(`<div class="card device" role="button" tabindex="0" @click="checkAppUpdate" @keydown.enter="checkAppUpdate">`));
   assert.ok(vue.includes(`<em class="ver"><bdi dir="ltr">{{ appVersionLong }}</bdi>` + tail + `</em>`));
-  assert.match(vue, /const h5RevText = h5RevLabel\(h5Rev\(typeof __H5_REV__ === "number" \? __H5_REV__ : 0\)\);/);
+  assert.ok(vue.includes('const revision = h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0);'));
+  assert.ok(vue.includes('const h5RevTextFooter = h5FooterLabel(revision);'));
+  assert.ok(vue.includes('const h5RevText = h5RevLabel(revision);'));
   const m01 = read(resolve(ui, "src/m01/M01App.vue"));
   assert.ok(m01.includes(`<em class="ver"><bdi dir="ltr">{{ appVersion ? verLabel(appVersion) : '—' }}</bdi>` + tail + `</em>`));
   /* 连没连着桩由 App.vue 给（inject），<UpdateDialog> 的写法不变。 */
@@ -703,7 +707,7 @@ test("页面（壳有热更新）：自动检查直接查热更新 → 弹热更
   await flush();
   assert.equal(app.byClass("upd-mask").length, 0);
   assert.equal(calls.length, 1, "取消后什么都没调");
-  assert.match(app.text(), /热更新 r0/);
+  assert.match(app.text(), /热更新 \(r0\)/);
   /* 点版本号：直接查热更新，照样再问。 */
   app.byClass("scan-ver")[0].props.onClick({});
   await flush();

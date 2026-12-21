@@ -3,7 +3,7 @@
  *
  *   charge  立即充电   10 路首页：整桩状态、每路一格、按路启停、全部停止
  *   orders  充电记录   10 路共用的订单，一页 32 条，往前翻
- *   menu    设置       分组列表：充电设置、网络与平台、保护与时间、维护、关于
+ *   menu    设置       分组列表：充电设置、网络与平台（M02 为平台配置，含屏幕二维码）、保护与时间、维护、关于
  *
  * 首页的 id 还叫 charge：手机那一层连上后发 {t:"page", s:"charge"}，和 AC06 一样。
  * 切标签只换 page，蓝牙连接、读到的状态都留在 M01App.vue 里。二级页不显示标签栏，
@@ -42,8 +42,8 @@ export function subpageBack(page, tab) {
 /* 设置页的分组。模板里按钮是一个一个写的（测试从模板里认入口），这张表给测试核对：
  * M01 原来配置菜单里的入口一个不少，每个只出现一次。 */
 export const SETTINGS_GROUPS = [
-  { title: "充电设置", items: ["openPlim", "openPay", "openPar", "openPortQr", "openNetStop"] },
-  { title: "网络与平台", items: ["openWifi", "openLte", "openOcpp", "openOcfw"] },
+  { title: "充电设置", items: ["openPlim", "openPay", "openPar", "openNetStop"] },
+  { title: "网络与平台", items: ["openWifi", "openLte", "openOcpp", "openOcfw", "openPortQr"] },
   { title: "保护与时间", items: ["openCfg", "openTz"] },
   { title: "维护", items: ["openProfiles", "openOta", "openModver", "openTelemetry", "openReboot"] },
   { title: "关于", items: ["openSkin", "openRename", "openAuthInfo", "openPrivacy"] },

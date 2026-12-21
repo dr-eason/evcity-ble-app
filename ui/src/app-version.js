@@ -63,17 +63,22 @@ export function h5Rev(built) {
   return typeof built === "number" && Number.isInteger(built) && built >= 0 && built <= 999999 ? built : 0;
 }
 
+/* 底部版本行的括号和修订号一起放在同一个从左往右的 bdi 里。 */
+export function h5FooterLabel(rev) {
+  return "(r" + h5Rev(rev) + ")";
+}
+
 /* 版本号后面接修订号的各段文字，界面按段画：
  *   version  "V3.04"；关于页（full）带构建号 "V3.04 (30400)"；没有版本号是 "—"
  *   sep      "·"
  *   word     "热更新"（中文键，要过 t()）
- *   rev      "r3"
+ *   rev      底部 "(r3)"，关于页 "r3"
  * version、sep、rev 不翻译，各自包在 <bdi dir="ltr"> 里；没热更新过也显示 r0。 */
 export function appVersionWithH5(info, rev, full) {
-  return { version: full ? appVersionFull(info) : appVersionLabel(info), sep: "·", word: "热更新", rev: "r" + h5Rev(rev) };
+  return { version: full ? appVersionFull(info) : appVersionLabel(info), sep: "·", word: "热更新", rev: full ? "r" + h5Rev(rev) : h5FooterLabel(rev) };
 }
 
-/* 上面那几段连成一句中文（给测试和日志对照）："V3.04 · 热更新 r3"。 */
+/* 上面那几段连成一句中文（给测试和日志对照）："V3.04 · 热更新 (r3)"。 */
 export function appVersionH5Text(info, rev, full) {
   const p = appVersionWithH5(info, rev, full);
   return p.version + " " + p.sep + " " + p.word + " " + p.rev;

@@ -277,16 +277,12 @@
           <span><strong>{{ t('并充') }}</strong><small>{{ t('把相邻几路并成一路，功率更大') }}</small></span>
           <em>{{ parBrief }}</em>
         </button>
-        <button v-if="portQrCount" class="card device" @click="openPortQr">
-          <span><strong>{{ t('屏幕二维码') }}</strong><small>{{ t('按端口设置扫码内容') }}</small></span>
-          <em>{{ t('当前为 {n} 路', { n: portQrCount }) }}</em>
-        </button>
         <button class="card device" @click="openNetStop">
           <span><strong>{{ t('断网停充') }}</strong><small>{{ t('OCPP 掉线超时后停止充电') }}</small></span>
           <em>{{ netStopOn ? (t('开') + ' ' + netStopSec + ' s') : t('关') }}</em>
         </button>
       </div>
-      <p class="group-title">{{ t('网络与平台') }}</p>
+      <p class="group-title">{{ deviceType === TYPE_M02 ? t('平台配置') : t('网络与平台') }}</p>
       <div class="group">
         <button class="card device" @click="openWifi">
           <span><strong>{{ t('WiFi 配网') }}</strong><small>{{ t('热点') }}</small></span>
@@ -303,6 +299,10 @@
         <button class="card device" @click="openOcfw">
           <span><strong>{{ t('OCPP上报版本号') }}</strong><small>{{ ocfwText || t('跟固件版本相同') }}</small></span>
           <em>{{ ocfwOn ? t('开') : t('关') }}</em>
+        </button>
+        <button v-if="deviceType === TYPE_M02" class="card device" @click="openPortQr">
+          <span><strong>{{ t('屏幕二维码') }}</strong><small>{{ t('按端口设置扫码内容') }}</small></span>
+          <em>{{ qrBrief }}</em>
         </button>
       </div>
       <p class="group-title">{{ t('保护与时间') }}</p>
@@ -401,7 +401,8 @@
     </section>
 
     <section v-else-if="page === 'portQr'" class="body port-qr">
-      <div class="card qr-template">
+      <p v-if="!portQrCount" class="note warn">{{ t('需 M02 迪文屏固件支持，并启用 5 路或 10 路') }}</p>
+      <div v-else class="card qr-template">
         <div class="qr-head">
           <strong>{{ t('填充模板') }}</strong>
           <small>{{ t('当前为 {n} 路', { n: portQrCount }) }}</small>
@@ -418,17 +419,22 @@
       <p v-if="qrNotice" class="note" :class="{ warn: qrWarning }" role="status">{{ t(qrNotice, { n: portQrCount }) }}</p>
       <template v-if="qrInputs.length">
         <p class="note">{{ t('留空使用默认二维码，最多 47 个可打印的英文字符。') }}</p>
-        <label v-for="(_, i) in qrInputs" :key="i" class="qr-port">
-          <b>{{ String(i + 1).padStart(2, '0') }}</b>
-          <input v-model="qrInputs[i]" class="field" dir="ltr" autocapitalize="off" autocomplete="off" :spellcheck="false"
-                 :aria-label="t('第 {n} 路', { n: i + 1 })" :placeholder="defaultPortQr(linkName, i + 1)"
-                 :disabled="!qrEditable" @input="qrEdited">
-        </label>
+        <template v-for="(_, i) in qrInputs" :key="i">
+          <div class="qr-port">
+            <b>{{ String(i + 1).padStart(2, '0') }}</b>
+            <input v-model="qrInputs[i]" class="field" dir="ltr" autocapitalize="off" autocomplete="off" :spellcheck="false"
+                   :aria-label="t('第 {n} 路', { n: i + 1 })" :placeholder="defaultPortQr(linkName, i + 1)"
+                   :disabled="!qrEditable" @input="qrEdited">
+            <button v-if="scanSupported()" class="ghost qr-scan" type="button" :disabled="!qrEditable"
+                    :aria-label="t('第 {n} 路', { n: i + 1 }) + ' ' + t('扫码录入')" @click="scanQrInput(i)">{{ t('扫码录入') }}</button>
+          </div>
+          <p v-if="qrScanError?.index === i" class="note warn" role="alert">{{ t(qrScanError.message) }}</p>
+        </template>
         <p v-if="portQrCount === 5" class="note">{{ t('保存时保留第 6–10 路的设置，只有与前 5 路重复的码会恢复默认。') }}</p>
         <button class="go save" :class="saveCls('portQr')" :disabled="!qrEditable || saveOff('portQr')" @click="saveQrs">{{ saveLbl('portQr') }}</button>
         <p v-if="saveWhy('portQr')" class="save-why" :class="saveTone('portQr')">{{ saveWhy('portQr') }}</p>
       </template>
-      <button class="ghost" :disabled="qrBusy" @click="reloadQrs">{{ t('重新读取') }}</button>
+      <button v-if="portQrCount" class="ghost" :disabled="qrBusy" @click="reloadQrs">{{ t('重新读取') }}</button>
     </section>
 
     <section v-else-if="page === 'pay'" class="body">
@@ -1727,18 +1733,18 @@ const m01MenuGroups = computed(() => [
       { id: "plim", title: "功率上限", sub: "每一路单独设置，超限 3 秒停这一路", value: plimBrief.value, run: openPlim },
       { id: "pay", title: "充电规则", sub: "离线收费模型、充满自停", value: payBrief.value, run: openPay },
       { id: "par", title: "并充", sub: "把相邻几路并成一路，功率更大", value: parBrief.value, run: openPar },
-      ...(portQrCount.value ? [{ id: "portQr", title: "屏幕二维码", sub: "按端口设置扫码内容",
-        value: t("当前为 {n} 路", { n: portQrCount.value }), run: openPortQr }] : []),
       { id: "netstop", title: "断网停充", sub: "OCPP 掉线超时后停止充电", value: netStopOn.value ? (t("开") + " " + netStopSec.value + " s") : t("关"), run: openNetStop },
     ],
   },
   {
-    title: "网络与平台",
+    title: props.deviceType === TYPE_M02 ? "平台配置" : "网络与平台",
     rows: [
       { id: "wifi", title: "WiFi 配网", sub: "热点", value: wifiOn.value ? t("开") : t("关"), run: openWifi },
       { id: "lte", title: "4G 设置", sub: "移动网络和 APN", value: lteBrief.value, run: openLte },
       { id: "ocpp", title: "OCPP 服务器", sub: "平台地址", value: ocppOn.value ? t("开") : t("关"), run: openOcpp },
       { id: "ocfw", title: "OCPP上报版本号", sub: ocfwText.value || t("跟固件版本相同"), subTranslated: true, value: ocfwOn.value ? t("开") : t("关"), run: openOcfw },
+      ...(props.deviceType === TYPE_M02 ? [{ id: "portQr", title: "屏幕二维码", sub: "按端口设置扫码内容",
+        value: qrBrief.value, run: openPortQr }] : []),
     ],
   },
   {
@@ -2748,6 +2754,7 @@ function setPortNote(out) {
 /* 二维码按本次启动的逻辑路数配置。两个 J7 版本可同号，必须看到主板实际报告的能力位。 */
 const portQrCount = computed(() => props.deviceType === TYPE_M02 && fwInfo.value.bits !== null &&
   can("portQr") && (sys.ports === 5 || sys.ports === 10) ? sys.ports : 0);
+const qrBrief = computed(() => portQrCount.value ? t("当前为 {n} 路", { n: portQrCount.value }) : "—");
 const qrTemplate = ref("");
 const qrInputs = ref([]);
 const qrBusy = ref(false);
@@ -2756,8 +2763,14 @@ const qrWarning = ref(false);
 const qrEditable = computed(() => !qrBusy.value && !!portQrCount.value &&
   qrInputs.value.length === portQrCount.value && gateState.value === "ok");
 let qrRun = 0;
+const qrScanError = ref(null);
+let qrScanId = "";
+onBeforeUnmount(() => cancelScan(qrScanId));
 function clearQrEditor() {
   qrRun++;
+  qrScanError.value = null;
+  cancelScan(qrScanId);
+  qrScanId = "";
   qrBusy.value = false;
   qrInputs.value = [];
   qrTemplate.value = "";
@@ -2783,7 +2796,7 @@ function qrSession() {
   return { count, active, request };
 }
 function openPortQr() {
-  if (!portQrCount.value) return;
+  if (props.deviceType !== TYPE_M02) return;
   menuPull++;
   page.value = "portQr";
   reloadQrs();
@@ -2809,6 +2822,7 @@ async function reloadQrs() {
   }
 }
 function qrEdited() {
+  qrScanError.value = null;
   qrWarning.value = false;
   qrNotice.value = "填写后请点保存，充电桩上的二维码才会更新。";
   saveBtns.reset("portQr");
@@ -2817,6 +2831,29 @@ function qrError(reason) {
   if (reason === "duplicate" || reason === "DUP") return "不同端口不能使用相同的二维码";
   if (reason === "reserved") return "默认格式中的桩编号和端口号必须匹配";
   return "请检查二维码内容和长度";
+}
+async function scanQrInput(i) {
+  if (!qrEditable.value || !scanSupported()) return;
+  const { active, count } = qrSession();
+  qrBusy.value = true;
+  const scan = startQrScan({ labels: {
+    title: t("第 {n} 路", { n: i + 1 }), hint: t("扫码录入"), cancel: t("取消"),
+  } });
+  qrScanId = scan.id;
+  const { text, error } = await scan.promise;
+  if (!active()) return;
+  qrScanId = "";
+  qrBusy.value = false;
+  if (error === "cancel") return;
+  const draft = qrInputs.value.slice();
+  draft[i] = text;
+  const problem = validatePortQrs(draft, linkName.value, count);
+  if (error || problem) {
+    qrScanError.value = { index: i, message: error ? "扫码失败，请检查相机权限或手动输入" : qrError(problem) };
+    return;
+  }
+  qrEdited();
+  qrInputs.value = draft;
 }
 function fillQrs() {
   if (!qrEditable.value) return;
@@ -2840,6 +2877,7 @@ function restoreQrs() {
 async function saveQrs() {
   if (!qrEditable.value || !saveBtns.begin("portQr", 90000)) return;
   const { count, active, request } = qrSession();
+  qrScanError.value = null;
   const invalid = validatePortQrs(qrInputs.value, linkName.value, count);
   if (invalid) {
     saveBtns.fail("portQr", "没有保存", qrError(invalid));
@@ -4884,6 +4922,7 @@ defineExpose({ handle, connect, tryBack });
 .m01app .qr-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
 .m01app .qr-actions .ghost { padding-inline: 8px; overflow-wrap: anywhere; }
 .m01app .qr-actions .ghost:first-child { border-color: var(--accent); color: var(--accent-text, #f5c400); }
+.m01app .qr-port .qr-scan { width: auto; flex: none; max-width: 32%; padding-inline: 8px; overflow-wrap: anywhere; }
 .m01app .qr-port b { min-width: 2ch; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .m01app .port-qr .field { min-width: 0; padding-inline: 10px; font-size: 16px; text-align: left; }
 .m01app .plim { display: flex; align-items: center; gap: 8px; }

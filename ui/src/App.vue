@@ -118,7 +118,7 @@
                   :layout="layoutId" :scanning="scanning" :note="note" :scan-warn="scanWarn"
                   :iot-rows="iotRows" :scan-rows="scanRows" :devices-count="devices.length"
                   :shown-name="shownName" :type-labels="TYPE_LABELS"
-                  :app-version-short="appVersionShort" :h5-rev-text="h5RevText" :t="t"
+                  :app-version-short="appVersionShort" :h5-rev-text="h5RevTextFooter" :t="t"
                   @scan="scan" @hold="scanHold" @release="scanRelease" @connect="connect"
                   @iot-tap="iotTap" @iot-down="iotPressStart" @iot-move="iotPressMove" @iot-up="iotPressUp"
                   @iot-add="openIotAdd" @restart="restartApp" @privacy="openPrivacy('scan')"
@@ -202,9 +202,9 @@
         <button class="ghost scan-two" @click="openIotAdd">{{ t('添加联网充电桩') }}</button>
         <button class="ghost scan-two" @click="restartApp">{{ t('没搜到，关闭重试') }}</button>
         <button class="privacy-link" @click="openPrivacy('scan')">{{ t('隐私协议') }}</button>
-        <!-- App 版本后面接界面热更新的修订号（V3.04 · 热更新 r0，见 h5-update.js）；点一下检查更新
+        <!-- App 版本后面接界面热更新的修订号（V3.04 · 热更新 (r0)，见 h5-update.js）；点一下检查更新
              （只查界面热更新，不再查安装包，见 app-update.js）。下面一行不显眼的出品方是品牌名，不翻译。 -->
-        <p class="appver scan-ver" role="button" tabindex="0" :aria-label="t('检查更新')" @click="checkAppUpdate" @keydown.enter="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi></p>
+        <p class="appver scan-ver" role="button" tabindex="0" :aria-label="t('检查更新')" @click="checkAppUpdate" @keydown.enter="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevTextFooter }}</bdi></p>
         <p class="powerby" dir="ltr">Power by EVCITY &amp;&amp; GCSS</p>
       </div>
     </section>
@@ -259,7 +259,7 @@
                     :phase-brief="phaseBrief" :clock="clock" :toggle-off="toggleOff" :stop-btn="stopBtn"
                     :lte-home="lteHome" :lte-home-line="lteHomeLine" :wifi-saved="wifiSaved" :wifi="wifi"
                     :ocpp-kind="ocppKind" :ocpp-text="ocppText" :sched-label="schedLabel" :note="note"
-                    :app-version-short="appVersionShort" :h5-rev-text="h5RevText" :t="t"
+                    :app-version-short="appVersionShort" :h5-rev-text="h5RevTextFooter" :t="t"
                     @start="tapStart" @stop="tapStop" @go-sched="goTab('sched')"
                     @disconnect="disconnect" @check-update="checkAppUpdate"
                     @open-imax="openImax" @open-phase="openPhase" @open-cfg="openCfg" @open-ota="openOta" />
@@ -313,7 +313,7 @@
       </button>
       <p class="note">{{ t(note) }}</p>
       <button class="text alone" @click="disconnect">{{ t('断开蓝牙') }}</button>
-      <p class="appver" @click="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi></p>
+      <p class="appver" @click="checkAppUpdate">{{ t('App 版本') }} <bdi dir="ltr">{{ appVersionShort }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevTextFooter }}</bdi></p>
     </section>
 
     <section v-else-if="page === 'gate'" class="body">
@@ -1146,7 +1146,7 @@ import {
   TOGGLE_GAP_MS, newToggleGuard, resetToggleGuard, toggleBlocked, toggleNextMs, toggleRelease, toggleTap,
 } from "./charge-toggle-guard.js";
 import { appVersionFull, appVersionLabel, resolveAppVersion } from "./app-version.js";
-import { h5Rev } from "./app-version.js";
+import { h5FooterLabel, h5Rev } from "./app-version.js";
 import { h5RevLabel } from "./h5-update.js";
 import M01App from "./m01/M01App.vue";
 import { TYPE_AC06, TYPE_LABELS, TYPE_M01, TYPE_M02, TYPE_UNKNOWN, deviceType, isKnownType, isMotorcycle, needsSwitch, profileFor, rememberType, typeFromStatus } from "./devtype.js";
@@ -2692,9 +2692,10 @@ function openPrivacy(from) {
 const appVersionInfo = resolveAppVersion(bridge(), typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "");
 const appVersionShort = appVersionLabel(appVersionInfo);
 const appVersionLong = appVersionFull(appVersionInfo);
-/* 界面热更新的修订号（h5-update.js）：这一页编译时写进去的 __H5_REV__，没热更新过是 r0。接在上面三处
- * App 版本的后面：「V3.04 · 热更新 r0」。 */
-const h5RevText = h5RevLabel(h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0));
+/* 扫描页和充电页底部用 (rN)，关于页和更新提示沿用 rN。 */
+const revision = h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0);
+const h5RevText = h5RevLabel(revision);
+const h5RevTextFooter = h5FooterLabel(revision);
 /* 点版本号（扫描页底部、首页底部、设置 → 关于）：手动检查更新——只查界面热更新，不再查安装包（t481u）。
  * 打开 App 后的自动检查在 UpdateDialog.vue 里；规则见 app-update.js。 */
 const updRef = ref(null);
