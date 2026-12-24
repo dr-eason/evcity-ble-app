@@ -10,6 +10,10 @@ name: iOS
 on:
   workflow_dispatch:
     inputs:
+      intel_runner:
+        description: "ARM 构建机容量不足时改用 GitHub 托管 macOS 15 Intel，仍为 iPhone 编译真机包"
+        type: boolean
+        default: false
       build_ipa:
         description: "同时打签名的真机包（.ipa）。要先在仓库 Secrets 里配好证书和描述文件"
         type: boolean
@@ -46,7 +50,7 @@ permissions:
 jobs:
   simulator:
     name: 模拟器构建和单元测试（Mock BLE）
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -192,7 +196,7 @@ jobs:
     name: 签名真机包（${{ matrix.flavor }}）
     if: github.event_name == 'workflow_dispatch' && inputs.build_ipa
     needs: simulator
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
