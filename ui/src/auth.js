@@ -68,7 +68,7 @@ export function parseAuthLine(line) {
  *   PINSET、SUPERSET   改密码不悄悄补发（pin-pad.js），新密码也不留在 lastSent 里 */
 export function resendable(text) {
   const name = commandName(text);
-  if (!name || name === "AUTH" || name === "HB" || name === "TIMESET") return false;
+  if (!name || name === "BASICSET" || name === "AUTH" || name === "HB" || name === "TIMESET") return false;
   /* 改密码：不在用户背后补发，参数（新密码）也就不会留在补发清单里。改密码页自己报“没改成”。 */
   if (name === "PINSET" || name === "SUPERSET") return false;
   if (name.indexOf("OTA") === 0) return false;

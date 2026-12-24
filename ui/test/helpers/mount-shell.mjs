@@ -34,6 +34,8 @@ async function loadShell() {
   const stub = resolve(dir, "privacy-stub.mjs");
   writeFileSync(stub, "export default { render() { return null; } };\n");
   /* 云端固件组件（固件升级页，两个页面共用）也是真的。 */
+  const basicFile = resolve(dir, "OcppBasic.mjs");
+  writeFileSync(basicFile, compileOne(resolve(SRC, "OcppBasic.vue"), dir, code => code));
   const cloudFile = resolve(dir, "CloudFw.mjs");
   writeFileSync(cloudFile, compileOne(resolve(SRC, "CloudFw.vue"), dir, (code) => code
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
@@ -60,6 +62,7 @@ async function loadShell() {
   const m01File = resolve(dir, "M01App.mjs");
   writeFileSync(m01File, compileOne(resolve(SRC, "m01/M01App.vue"), dir, (code) => code
     .replace(/from "\.\.\/PrivacyPolicy\.vue"/g, "from " + url(stub))
+    .replace(/from "\.\.\/OcppBasic\.vue"/g, "from " + url(basicFile))
     .replace(/from "\.\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\.\/PinPad\.vue"/g, "from " + url(padFile))
     .replace(/from "\.\.\/SkinPicker\.vue"/g, "from " + url(skinFile))
@@ -74,6 +77,7 @@ async function loadShell() {
   /* 联网充电桩的页面（IotPile.vue，AC-69）：也是真的组件。假的 window.EVC 没有 iotPost，页面写要升级 App。 */
   const iotFile = resolve(dir, "IotPile.mjs");
   writeFileSync(iotFile, compileOne(resolve(SRC, "IotPile.vue"), dir, (code) => code
+    .replace(/from "\.\/OcppBasic\.vue"/g, "from " + url(basicFile))
     .replace(/from "\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\/([^"]+)"/g, (m, f) => "from " + url(resolve(SRC, f)))));
   const appFile = resolve(dir, "App.mjs");
@@ -85,6 +89,7 @@ async function loadShell() {
     .replace(/from "\.\/skins\/Ac06SkinCharge\.vue"/g, "from " + url(skinChargeFile))
     .replace(/from "\.\/skins\/Ac06SkinMenu\.vue"/g, "from " + url(skinMenuFile))
     .replace(/from "\.\/UpdateDialog\.vue"/g, "from " + url(updFile))
+    .replace(/from "\.\/OcppBasic\.vue"/g, "from " + url(basicFile))
     .replace(/from "\.\/CloudFw\.vue"/g, "from " + url(cloudFile))
     .replace(/from "\.\/IotPile\.vue"/g, "from " + url(iotFile))
     .replace(/from "\.\/m01\/M01App\.vue"/g, "from " + url(m01File))

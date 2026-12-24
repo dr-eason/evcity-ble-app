@@ -470,3 +470,66 @@ test("M02 并充时按端口数折算，固件报告更低上限时三个控件�
   assert.deepEqual(commands(), []);
   app.close();
 });
+
+test("OCPP Basic 设置在三款桩上遮罩、校验、原文写入、保留和清除，旧固件提示升级", async () => {
+  for (const [kind, prefix, legacy] of [["ac06", "EVC_"], ["m01", "EVCM_"], ["m02", "EVCM02_"], ["m01", "EVCM_", true]]) {
+    const name = prefix + "A1B2C3", addr = "AA:00:00:00:00:87";
+    const { app, piles } = await setup([{ name, addr, kind }], { pins: { [addr]: "123456" } });
+    const pile = piles[addr], reply = pile.reply.bind(pile);
+    const writes = [];
+    let status = "ACK BASIC 0 0 -";
+    pile.reply = cmd => {
+      if (cmd === "OCPPMODEGET") return ["ACK OCPPMODE DEFAULT"];
+      if (cmd === "BASICGET") return [status];
+      if (cmd.startsWith("BASICSET\t")) {
+        writes.push(cmd);
+        const [, flag, user, op] = cmd.split("\t");
+        status = "ACK BASIC " + flag + " " + (op === "C" ? 0 : 1) + " " + (user ? "U" + user : "-");
+        return ["ACK BASICSET OK"];
+      }
+      return reply(cmd).map(line => line.startsWith("ACK SYS\t") ? line.split("\t").slice(0,11).concat(legacy ? "FFFF" : "BFFFF").join("\t") : line);
+    };
+    app.click(name);
+    await run(5000);
+    app.click("设置");
+    await run(500);
+    app.click("OCPP 服务器");
+    await run(1500);
+    if (legacy) {
+      assert.match(app.text(), /升级充电桩固件至 3\.09\.00/);
+      app.close();
+      continue;
+    }
+    assert.match(app.text(), /ws:\/\/ 明文/);
+    app.click("认证已关闭");
+    await flush();
+    const [user, pass] = app.inputs().filter(i => i.props.autocomplete);
+    assert.equal(pass.props.type, "password");
+    async function input(field, value) {
+      field.value = value;
+      for (const fn of field.listeners.input || []) fn({ target: field });
+      await flush();
+    }
+    await input(user, "a:b");
+    app.click("保存认证设置");
+    await flush();
+    assert.equal(writes.length, 0);
+    await input(user, "unit");
+    await input(pass, "1234");
+    app.click("保存认证设置");
+    await run(700);
+    assert.equal(writes[0], "BASICSET\t1\tunit\tS1234");
+    assert.equal(pass.value, "");
+    app.click("认证已开启");
+    await flush();
+    app.click("保存认证设置");
+    await run(700);
+    assert.equal(writes[1], "BASICSET\t0\tunit\tK");
+    app.inputs().findLast(i => i.props.type === "checkbox").props.onChange({ target: { checked: true } });
+    await flush();
+    app.click("保存认证设置");
+    await run(700);
+    assert.equal(writes[2], "BASICSET\t0\tunit\tC");
+    app.close();
+  }
+});

@@ -772,8 +772,8 @@
       <p v-if="ocppView.reading" class="note">{{ t('正在读取 OCPP 服务器类型') }}</p>
       <template v-if="ocppView.showMode">
         <div class="pair">
-          <button :class="{ go: ocppMode === OCPP_MODE_DEFAULT }" :disabled="ocppModeBusy" @click="pickOcppMode(OCPP_MODE_DEFAULT)">{{ t('默认系统') }}</button>
-          <button :class="{ go: ocppMode === OCPP_MODE_CUSTOM }" :disabled="ocppModeBusy" @click="pickOcppMode(OCPP_MODE_CUSTOM)">{{ t('自定义平台') }}</button>
+          <button :class="{ go: ocppMode === OCPP_MODE_DEFAULT }" :disabled="ocppModeBusy || basicBusy" @click="pickOcppMode(OCPP_MODE_DEFAULT)">{{ t('默认系统') }}</button>
+          <button :class="{ go: ocppMode === OCPP_MODE_CUSTOM }" :disabled="ocppModeBusy || basicBusy" @click="pickOcppMode(OCPP_MODE_CUSTOM)">{{ t('自定义平台') }}</button>
         </div>
         <p class="note">{{ t(ocppMode === OCPP_MODE_CUSTOM ? '自定义平台：充电桩连接下面填写的地址' : '默认系统：充电桩自动连接默认平台，不用填写地址') }}</p>
         <p v-if="ocppModeNote" class="note">{{ t(ocppModeNote) }}</p>
@@ -790,6 +790,8 @@
         <button class="go save" :class="saveCls('ocpp')" :disabled="saveOff('ocpp')" @click="saveOcpp">{{ saveLbl('ocpp') }}</button>
         <p v-if="saveWhy('ocpp')" class="save-why" :class="saveTone('ocpp')">{{ saveWhy('ocpp') }}</p>
       </template>
+      <OcppBasic v-if="ocppModeState === 'ok' || ocppModeState === 'silent'" :lang="lang"
+                 :ask="askScr" :supported="ocppModeState === 'ok'" @busy="basicBusy = $event" />
     </section>
 
     <section v-else-if="page === 'cfg'" class="body">
@@ -1092,6 +1094,7 @@
 </template>
 
 <script setup>
+import OcppBasic from "./OcppBasic.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 import PrivacyPolicy from "./PrivacyPolicy.vue";
 import PinPad from "./PinPad.vue";
@@ -4246,6 +4249,7 @@ function openOcpp() {
 const ocppModeState = ref("idle");      /* idle / reading / ok / silent */
 const ocppMode = ref("");
 const ocppModeBusy = ref(false);
+const basicBusy = ref(false);
 const ocppModeNote = ref("");
 let ocppModeRun = 0;
 const ocppView = computed(() => ocppPageView(ocppModeState.value, ocppMode.value));
@@ -5288,6 +5292,10 @@ function applyLine(line) {
   }
   /* 3.05 OCPP 默认系统 / 自定义：ACK OCPPMODE / ACK OCPPMODESET 交给等着的 OCPP 页；屏上改了模式时
    * 桩主动推一行 ACK OCPPMODE，OCPP 页开着就跟上。 */
+  if (/^ACK BASIC(?:SET)? /.test(line)) {
+    if (typeof scrWait === "function") scrWait(line);
+    return;
+  }
   const ocppModeLine = parseOcppModeLine(line);
   if (ocppModeLine !== null) {
     if (typeof scrWait === "function") scrWait(line);
