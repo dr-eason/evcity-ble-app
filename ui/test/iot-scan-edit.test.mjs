@@ -373,7 +373,7 @@ test("页面：长按联网卡——按下时不进详情；松手太早当单�
   /* 蓝牙卡没有长按。 */
   app.vm.handle({ t: "devs", list: [{ name: "EVC_ABCDEF", addr: "AA:BB:CC:DD:EE:FF", rssi: -50 }] });
   await step(1000);
-  const ble = app.buttons((x) => textOf(x).includes("EVC_ABCDEF"));
+  const ble = app.buttons((x) => textOf(x).includes("AC Charger ABCDEF"));
   assert.ok(ble.length && !ble[0].props.onPointerdown, "蓝牙卡没有 pointerdown 菜单");
   app.close();
 });

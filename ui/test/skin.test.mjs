@@ -428,7 +428,7 @@ test("页面联调（一）：经典皮肤下切换 4 种配色 → AC06 与 M01
   assert.equal(window.evcTryBack(), true);
   await flush();
 
-  app.click("EVC_AC0001");
+  app.click("AC Charger AC0001");
   await run(2500);
   app.click("设置");
   await run(200);
@@ -546,7 +546,7 @@ test("页面联调（二）：超跑座舱 / 极简触控 / 极客矩阵及各�
   assert.equal(app.byClass("ck-radar").length, 1, "扫描页渲染超跑雷达盘");
   assert.equal(app.byClass("ck-pod").length, 2, "扫描页渲染双列座舱设备卡");
 
-  app.click("EVC_AC0009");
+  app.click("AC Charger AC0009");
   await run(2500);
   assert.equal(app.byClass("ck-dial-svg").length, 1, "AC06 充电页渲染 220px 动态圆环能量盘");
   assert.equal(app.byClass("tabbar").length, 1, "超跑座舱保留悬浮胶囊底栏");
@@ -715,7 +715,7 @@ test("页面联调（三）：复古风尚 / 小清新 / 萌趣可爱 / 商务�
   assert.equal(app.byClass("rt-scan-panel").length, 1, "复古电台扫描状态框");
   assert.equal(app.byClass("rt-plate").length, 2, "复古编号铭牌设备卡");
 
-  app.click("EVC_AC0010");
+  app.click("AC Charger AC0010");
   await run(2500);
   assert.equal(app.byClass("retro-keys").length, 1, "顶部带 LED 机械琴键栏");
   assert.equal(app.byClass("tabbar").length, 0, "复古风尚移除底栏");

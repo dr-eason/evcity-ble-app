@@ -12,7 +12,7 @@ export const TYPE_KEY_PREFIX = "dev-type:";
 
 /* 扫描页卡片上的标签（中文是翻译的键，packs-merge.js 里 13 种语言都有）。 */
 export const TYPE_LABELS = {
-  ac06: "汽车充电桩",
+  ac06: "AC Charger",
   m01: "摩托车充电桩 M01",
   m02: "摩托车充电桩 M02",
   unknown: "连接后识别",

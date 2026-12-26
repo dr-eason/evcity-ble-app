@@ -336,11 +336,11 @@ test("页面：信号差不多的两张卡不来回换，数字跟着最新的�
   const app = await mountShell({});
   devs(app, [[P1, -60], [P2, -61], [P3, -75]]);
   await flush();
-  assert.deepEqual(names(app), [P1.name, P2.name, P3.name]);
+  assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002", P3.name]);
   for (let i = 0; i < 20; i++) {
     devs(app, i % 2 ? [[P1, -64], [P2, -57], [P3, -75]] : [[P2, -64], [P3, -75], [P1, -57]]);
     await flush();
-    assert.deepEqual(names(app), [P1.name, P2.name, P3.name]);
+    assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002", P3.name]);
   }
   assert.deepEqual(rssiShown(app), ["-64", "-57", "-75"]);
   const kinds = app.byClass("device").map((n) => String(n.props.class));
@@ -365,7 +365,7 @@ test("页面：按住列表时不换行，松开后过一小会儿换；空列�
     mock.timers.tick(200);
     devs(app, [[P1, -80], [P2, -40]]);
     await flush();
-    assert.deepEqual(names(app), [P1.name, P2.name]);
+    assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002"]);
   }
   assert.deepEqual(rssiShown(app), ["-80", "-40"]);
   /* 滚动：指针被取消了，手指还在 */
@@ -373,20 +373,20 @@ test("页面：按住列表时不换行，松开后过一小会儿换；空列�
   mock.timers.tick(RELEASE_MS + 100);
   devs(app, [[P1, -80], [P2, -40]]);
   await flush();
-  assert.deepEqual(names(app), [P1.name, P2.name]);
+  assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002"]);
   box.props.onTouchend({});
   await flush();
-  assert.deepEqual(names(app), [P1.name, P2.name], "刚松手不动");
+  assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002"], "刚松手不动");
   mock.timers.tick(RELEASE_MS + 100);
   await flush();
-  assert.deepEqual(names(app), [P2.name, P1.name]);
+  assert.deepEqual(names(app), ["AC Charger TWO002", "AC Charger ONE001"]);
   devs(app, []);
   await flush();
   assert.deepEqual(names(app), []);
   assert.match(app.text(), /附近还没有名为 EVC 的充电桩/);
   devs(app, [[P1, -60], [P2, -60]]);
   await flush();
-  assert.deepEqual(names(app), [P1.name, P2.name], "上一轮的先后不留");
+  assert.deepEqual(names(app), ["AC Charger ONE001", "AC Charger TWO002"], "上一轮的先后不留");
   app.close();
 });
 
@@ -403,12 +403,12 @@ test("页面：按下、松开、点击，连的是手指下的那一台", async
     await flush();
   }
   const first = app.byClass("device")[0];
-  assert.equal(textOfStrong(first), P1.name);
+  assert.equal(textOfStrong(first), "AC Charger ONE001");
   box.props.onPointerup({});
   devs(app, [[P1, -85], [P2, -40]]);
   await flush();
   /* 点击紧跟在松手后面：行还没动，按钮还是 P1 */
-  assert.equal(textOfStrong(app.byClass("device")[0]), P1.name);
+  assert.equal(textOfStrong(app.byClass("device")[0]), "AC Charger ONE001");
   first.props.onClick({ stopPropagation() {} });
   await flush();
   const connects = app.calls.filter((c) => c[0] === "connect");

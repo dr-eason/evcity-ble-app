@@ -100,7 +100,7 @@ const M1 = "AA:00:00:00:01:02";
 
 async function ac06Charge(extra = {}) {
   const ctx = await setup([{ name: "EVC_ABC123", addr: AC, kind: "ac06" }], Object.assign({ pins: { [AC]: "123456" } }, extra));
-  ctx.app.click("EVC_ABC123");
+  ctx.app.click("AC Charger ABC123");
   await run(3000);
   assert.ok(ctx.app.text().includes("断开蓝牙"), "连上、密码通过，在立即充电页: " + ctx.app.text().slice(0, 200));
   assert.equal(count(ctx.app, "disconnect"), 0);
@@ -131,7 +131,7 @@ test("AC06 立即充电：evcTryBack() 是 true（Android 不 finish），和「
   await run(200);
   assert.equal(linkedAddr(), "");
   assert.ok(onScanList(app), app.text().slice(0, 300));
-  assert.ok(app.text().includes("EVC_ABC123"), "列表还在");
+  assert.ok(app.text().includes("AC Charger ABC123"), "列表还在");
   assert.ok(app.text().includes("蓝牙已断开"));
   assert.equal(count(app, "disconnect"), 1, "只断开一次");
   /* 回到扫描列表以后再按：这才退出。 */
@@ -201,7 +201,7 @@ test("AC06 二级页（设置 → WiFi）：一次回一级，一直连着；回
 
 test("AC06 密码页：系统返回断开，回扫描列表，不退出", async () => {
   const { app } = await setup([{ name: "EVC_ABC123", addr: AC, kind: "ac06" }]);
-  app.click("EVC_ABC123");
+  app.click("AC Charger ABC123");
   await run(100);
   assert.ok(app.text().includes("管理员密码"), app.text().slice(0, 200));
   assert.equal(back(), true);
@@ -214,7 +214,7 @@ test("AC06 密码页：系统返回断开，回扫描列表，不退出", async 
 
 test("AC06 用已保存的密码连接中（页面还停在扫描页，其实连着）：系统返回断开，不退出应用", async () => {
   const { app, linkedAddr } = await setup([{ name: "EVC_ABC123", addr: AC, kind: "ac06" }], { pins: { [AC]: "123456" }, mute: true });
-  app.click("EVC_ABC123");
+  app.click("AC Charger ABC123");
   await run(300);
   assert.ok(app.text().includes("正在连接并核对已保存的密码"), app.text().slice(0, 200));
   assert.equal(linkedAddr(), AC);
@@ -330,7 +330,7 @@ test("换模块的半路上按系统返回：不退出、不多发一次断开�
   const addr = "AA:00:00:00:01:21";
   /* EVC_ 的老 M01：先按 AC06 连，认出是 M01 后断开、换模块。 */
   const { app } = await setup([{ name: "EVC_OLD021", addr, kind: "m01" }], { pins: { [addr]: "123456" } });
-  app.click("EVC_OLD021");
+  app.click("AC Charger OLD021");
   let hit = false;
   for (let i = 0; i < 40 && !hit; i++) {
     await run(50);
@@ -358,7 +358,7 @@ test("换模块的半路上按系统返回：不退出、不多发一次断开�
 test("换模块没按返回：照常换过去（上面那个开关不影响正常流程）", async () => {
   const addr = "AA:00:00:00:01:22";
   const { app } = await setup([{ name: "EVC_OLD022", addr, kind: "m01" }], { pins: { [addr]: "123456" } });
-  app.click("EVC_OLD022");
+  app.click("AC Charger OLD022");
   await run(10000);
   assert.ok(app.text().includes("10 路充电桩"), app.text().slice(0, 300));
   assert.equal(count(app, "connect"), 2);

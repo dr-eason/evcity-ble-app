@@ -34,8 +34,16 @@ export const CLOUD_TEXTS = {
 
 import { isMotorcycle } from "./devtype.js";
 
-/* M01、M02 使用同一个固件包和 M01/ 目录。 */
+/* 仅蓝牙已识别的 M02 迪文主板使用独立目录。远程升级仍只允许确认过的数字板。 */
+const M02_DWIN = "m02-dwin";
+export function motorcycleCloudKind(type, reportedPanel) {
+  if (!isMotorcycle(type)) return "";
+  if (reportedPanel === "digital") return type;
+  return type === "m02" && reportedPanel === "dwin" ? M02_DWIN : "";
+}
+
 export function cloudDir(kind) {
+  if (kind === M02_DWIN) return "M02";
   return isMotorcycle(kind) ? "M01" : "AC06";
 }
 export function cloudDirPath(kind) {
@@ -292,7 +300,7 @@ export function cloudProblem(result, kind, what) {
   if (status >= 200 && status < 300) return null;
   if (r.error === "unsupported") return { text: CLOUD_TEXTS.oldShell, vars: null, retry: false };
   if (status === 0 && r.error === "too large" && what === "bin") {
-    return { text: isMotorcycle(kind) ? "文件不能超过 200 KB" : "文件不能超过 240 KB", vars: null, retry: false };
+    return { text: (kind === M02_DWIN || isMotorcycle(kind)) ? "文件不能超过 200 KB" : "文件不能超过 240 KB", vars: null, retry: false };
   }
   if (status === 0) return { text: CLOUD_TEXTS.offline, vars: null, retry: true };
   if (status === 404 && what === "versions") return { text: CLOUD_TEXTS.none, vars: { m: cloudDir(kind) }, retry: false };
@@ -312,7 +320,10 @@ export function versionsFrom(result, kind) {
 export function filesFrom(result, kind, folder) {
   const problem = cloudProblem(result, kind, "files");
   if (problem) return { items: [], problem };
-  const items = binFiles(parseListing(bytesToText(result.bytes)), folder && folder.href);
+  const files = binFiles(parseListing(bytesToText(result.bytes)), folder && folder.href);
+  const items = kind === M02_DWIN
+    ? files.filter((f) => f.crc && f.name === folder.name + "_" + f.crc + ".bin")
+    : files;
   if (!items.length) return { items, problem: { text: CLOUD_TEXTS.noBin, vars: null, retry: false } };
   return { items, problem: null };
 }

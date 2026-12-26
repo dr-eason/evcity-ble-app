@@ -115,7 +115,7 @@ test("扫描页只有一个列表（t441u）：联网卡在最上面、蓝牙卡
   assert.match(scan, /<button v-for="item in scanRows" :key="item\.addr" class="card device pile"/);
   const iotCard = scan.slice(iotAt, bleAt);
   /* t479u：有本机名称时标题是名称、副标题是 SN；没有名称只显示 SN。 */
-  assert.match(iotCard, /<strong v-if="item\.named">\{\{ item\.title \}\}<\/strong>\s*<strong v-else dir="ltr">\{\{ item\.sn \}\}<\/strong>\s*<b class="kind">\{\{ t\('联网充电桩'\) \}\}<\/b>\s*<small v-if="item\.named" dir="ltr">\{\{ item\.sn \}\}<\/small>/);
+  assert.match(iotCard, /<strong v-if="item\.named">\{\{ item\.title \}\}<\/strong>\s*<strong v-else dir="ltr">\{\{ item\.label \}\}<\/strong>\s*<b class="kind">\{\{ t\('联网充电桩'\) \}\}<\/b>\s*<small v-if="item\.named" dir="ltr">\{\{ item\.label \}\}<\/small>/);
   assert.match(iotCard, /<em class="iot-badge" :class="'iot-' \+ item\.kind">/);
   assert.ok(!iotCard.includes("scanRows") && !scan.slice(bleAt, dockStart).includes("iotRows"));
   assert.ok(!/iotPress|contextmenu/.test(scan.slice(bleAt, dockStart)), "蓝牙卡没有长按菜单");
@@ -602,7 +602,7 @@ test("t442u 页面：点齿轮进设置子页（有远程升级，没有开始 /
   gear[0].props.onClick({});
   await flush();
   assert.match(app.text(), /远程升级/);
-  assert.match(app.text(), /汽车桩 AC06/);
+  assert.match(app.text(), /AC Charger/);
   assert.ok(!/开始充电|从列表删除/.test(app.text()), "子页没有开始 / 停止、删除");
   assert.match(app.text(), /A1B2C3/, "子页上也看得出是哪台桩");
   /* 子页里轮询照常（有应答隔 IOT_PILE_GAP_MS 再查）。 */

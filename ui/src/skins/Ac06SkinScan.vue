@@ -129,9 +129,9 @@
         <i class="skin-dev-icon iot" aria-hidden="true">IOT</i>
         <span>
           <strong v-if="item.named">{{ item.title }}</strong>
-          <strong v-else dir="ltr">{{ item.sn }}</strong>
+          <strong v-else dir="ltr">{{ item.label }}</strong>
           <b class="kind">{{ t('联网充电桩') }}</b>
-          <small v-if="item.named" dir="ltr">{{ item.sn }}</small>
+          <small v-if="item.named" dir="ltr">{{ item.label }}</small>
         </span>
         <em class="iot-badge" :class="'iot-' + item.kind">{{ t(item.badge) }}</em>
       </button>
@@ -147,7 +147,7 @@
             </span>
           </div>
           <strong class="ck-pod-name">{{ shownName(item).name }}</strong>
-          <b class="kind">{{ t(typeLabels[item.type]) }}</b>
+          <b v-if="item.type !== 'ac06' || shownName(item).aliased" class="kind">{{ item.type === 'ac06' ? shownName(item).real : t(typeLabels[item.type]) }}</b>
           <small class="ck-pod-addr" dir="ltr">{{ item.addr }}</small>
         </button>
       </div>
@@ -158,9 +158,9 @@
                 class="card device pile nd-dev-card" :class="['kind-' + item.type, 'dev-' + layout]" @click="$emit('connect', item)">
           <i class="nd-dev-avatar" :class="item.type">{{ isMotorcycle(item.type) ? item.type.toUpperCase() : 'AC' }}</i>
           <span>
-            <strong>{{ shownName(item).name }}</strong>
-            <b class="kind">{{ t(typeLabels[item.type]) }}</b>
-            <small class="nd-dev-addr"><template v-if="shownName(item).aliased"><bdi dir="ltr">{{ item.name }}</bdi> · </template>{{ item.addr }}</small>
+            <strong dir="auto">{{ shownName(item).name }}</strong>
+            <b v-if="item.type !== 'ac06'" class="kind">{{ t(typeLabels[item.type]) }}</b>
+            <small class="nd-dev-addr"><template v-if="shownName(item).aliased"><bdi dir="ltr">{{ shownName(item).real }}</bdi> · </template>{{ item.addr }}</small>
           </span>
           <em class="sig-bars nd-sig" :title="item.rssi + ' dBm'">
             <i v-for="n in 4" :key="n" :class="{ on: n <= rssiBars(item.rssi) }"></i>
@@ -174,8 +174,8 @@
                 class="card rt-plate" @click="$emit('connect', item)">
           <i class="rt-plate-no" dir="ltr">{{ String(idx + 1).padStart(2, '0') }}</i>
           <div class="rt-plate-body">
-            <strong>{{ shownName(item).name }}</strong>
-            <small>{{ t(typeLabels[item.type]) }} · <bdi dir="ltr">{{ item.addr }}</bdi></small>
+            <strong dir="auto">{{ shownName(item).name }}</strong>
+            <small><template v-if="item.type !== 'ac06' || shownName(item).aliased">{{ item.type === 'ac06' ? shownName(item).real : t(typeLabels[item.type]) }} · </template><bdi dir="ltr">{{ item.addr }}</bdi></small>
           </div>
           <em class="rt-leds" :aria-label="String(item.rssi)">
             <i v-for="n in 4" :key="n" :class="{ on: n <= rssiBars(item.rssi) }"></i>
@@ -188,8 +188,8 @@
         <button v-for="item in scanRows" :key="item.addr" type="button"
                 class="card bz-dev-row" @click="$emit('connect', item)">
           <div class="bz-dev-main">
-            <strong>{{ shownName(item).name }}</strong>
-            <small>{{ t(typeLabels[item.type]) }} · <bdi dir="ltr">{{ item.addr }}</bdi></small>
+            <strong dir="auto">{{ shownName(item).name }}</strong>
+            <small><template v-if="item.type !== 'ac06' || shownName(item).aliased">{{ item.type === 'ac06' ? shownName(item).real : t(typeLabels[item.type]) }} · </template><bdi dir="ltr">{{ item.addr }}</bdi></small>
           </div>
           <em class="sig-bars nd-sig" :title="item.rssi + ' dBm'">
             <i v-for="n in 4" :key="n" :class="{ on: n <= rssiBars(item.rssi) }"></i>
@@ -202,13 +202,13 @@
         <button v-for="item in scanRows" :key="item.addr" type="button"
                 class="card mx-dev-row" :class="'kind-' + item.type" @click="$emit('connect', item)">
           <div class="mx-dev-head">
-            <span class="mx-proto" dir="ltr">[{{ isMotorcycle(item.type) ? item.type.toUpperCase() : (item.type === 'ac06' ? 'AC06' : 'AUTO') }}]</span>
-            <strong>{{ shownName(item).name }}</strong>
+            <span v-if="item.type !== 'ac06'" class="mx-proto" dir="ltr">[{{ isMotorcycle(item.type) ? item.type.toUpperCase() : 'AUTO' }}]</span>
+            <strong dir="auto">{{ shownName(item).name }}</strong>
             <em class="mx-dbm" dir="ltr">{{ item.rssi }} dBm</em>
           </div>
           <div class="mx-dev-sub">
-            <span>{{ t(typeLabels[item.type]) }}</span>
-            <small dir="ltr"><template v-if="shownName(item).aliased">{{ item.name }} · </template>{{ item.addr }}</small>
+            <span v-if="item.type !== 'ac06'">{{ t(typeLabels[item.type]) }}</span>
+            <small dir="ltr"><template v-if="shownName(item).aliased">{{ shownName(item).real }} · </template>{{ item.addr }}</small>
           </div>
           <div class="mx-rssi-track" aria-hidden="true">
             <div class="mx-rssi-fill" :style="{ width: rssiPercent(item.rssi) + '%' }"></div>

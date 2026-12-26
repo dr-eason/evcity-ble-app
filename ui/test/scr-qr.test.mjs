@@ -81,7 +81,7 @@ async function openQrPage(fwVersion) {
   });
   app.vm.handle({ t: "devs", list: [{ name: "EVC_A1B2C3", addr, rssi: -50 }] });
   await flush();
-  app.click("EVC_A1B2C3");
+  app.click("AC Charger A1B2C3");
   await run(3000);
   app.click((n) => n.props.class === "tab" && textOf(n).includes("设置"));
   await run(1500);

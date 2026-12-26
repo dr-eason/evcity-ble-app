@@ -441,9 +441,9 @@ test("App.vue / M01App.vue：固件升级页都挂了 CloudFw，kind 各是各�
     const ota = template.slice(from, template.indexOf("</section>", from));
     /* 只挂一处，在固件升级页里；「选择固件文件」在它的插槽里，两个按钮并排。 */
     assert.equal(template.split("<CloudFw").length, 2, file);
-    const m = ota.match(/<CloudFw (kind="ac06"|:kind="deviceType") :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">\s*<button class="ghost" @click="pickFirmware">\{\{ t\('选择固件文件'\) \}\}<\/button>\s*<\/CloudFw>/);
+    const m = ota.match(/<CloudFw (kind="ac06"|v-if="cloudKind" :key="cloudKind" :kind="cloudKind") :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">\s*<button class="ghost" @click="pickFirmware">(?:\{\{ otaPanel === 'dwin' \? 'DWIN · ' : '' \}\})?\{\{ t\('选择固件文件'\) \}\}<\/button>\s*<\/CloudFw>/);
     assert.ok(m, file);
-    assert.equal(m[1], kind === "m01" ? ':kind="deviceType"' : 'kind="ac06"', file);
+    assert.equal(m[1], kind === "m01" ? 'v-if="cloudKind" :key="cloudKind" :kind="cloudKind"' : 'kind="ac06"', file);
 
     const script = vue.slice(vue.indexOf("<script setup>"));
     /* 本机文件：读完交给 loadFirmwareBytes。 */
@@ -800,5 +800,41 @@ test("组件：升级进行中打不开；下载能取消；离开页面后迟�
   assert.match(ui.text(), /正在读取云端固件列表/);
   await ui.done(second, 200, versionsPage);
   assert.deepEqual(ui.buttons("cloud-version").map(textOf), ["V3.0.9", "V3.0.8"]);
+  ui.unmount();
+});
+
+import { motorcycleCloudKind } from "../src/cloud-fw.js";
+import { fwState, reportedPanel } from "../src/m01/fw-compat.js";
+
+test("3.08.04 只为 M02 明确上报 J7 迪文的主板开独立云端目录", () => {
+  const route = (type, bits) => motorcycleCloudKind(type, reportedPanel(fwState("3.08.04", bits), type));
+  const kind = route("m02", "3FFFF");
+  assert.equal(cloudDirPath(kind), "/files/M02/");
+  for (const bits of ["", "0", "60000"]) assert.equal(route("m02", bits), "");
+  for (const type of ["m01", "unknown", "ac06"]) assert.equal(route(type, "30000"), "");
+  for (const type of ["m01", "m02"]) assert.equal(cloudDirPath(route(type, "40000")), "/files/M01/");
+  assert.equal(motorcycleCloudKind("m02", "pilot"), "");
+  assert.match(src("m01/M01App.vue"), /motorcycleCloudKind\(props.deviceType, j7.value\)/);
+  const folder = { name: "V3.09.00", href: "/files/M02/V3.09.00/" };
+  const names = ["V3.09.00_BC665A1B.bin", "V3.08.04_BC665A1B.bin", "full.bin", "x.zip"];
+  const bytes = Buffer.from(names.map(n => `<tr><td><a href="${folder.href}${n}">${n}</a></td></tr>`).join("\n"));
+  const {items} = filesFrom({status:200, bytes}, kind, folder);
+  assert.deepEqual(items.map(i => i.name), names.slice(0,1));
+  assert.ok(firmwareFrom({status:200,bytes},kind,items[0]).problem);
+});
+
+test("M02 迪文组件保留本地入口，确认后从独立目录下载", async () => {
+  const ui = await mount(motorcycleCloudKind("m02", "dwin"));
+  assert.match(ui.text(), /选择固件文件云端固件/);
+  await ui.click("cloud-open");
+  assert.equal(ui.last().url, CLOUD_BASE + "/files/M02/");
+  await ui.done(ui.last(), 200, versionsPage.replaceAll("AC06", "M02"));
+  await ui.click("cloud-version", 0);
+  await ui.done(ui.last(), 200, filesPage.replaceAll("AC06", "M02"));
+  await ui.click("cloud-file", 0);
+  await ui.click("cloud-yes");
+  assert.equal(ui.last().url, CLOUD_BASE + "/files/M02/V3.0.9/" + FW_NAME);
+  await ui.done(ui.last(), 200, FW);
+  assert.equal(ui.loaded[0].name, FW_NAME);
   ui.unmount();
 });

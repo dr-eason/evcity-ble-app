@@ -222,7 +222,7 @@
   <section v-else-if="layout === 'retro'" class="body rt-charge">
     <div class="rt-lcd-screen">
       <div class="rt-lcd-top">
-        <span class="rt-lcd-tag" dir="ltr">AC06 // {{ fw }}</span>
+        <span class="rt-lcd-tag" dir="ltr">AC Charger // {{ fw }}</span>
         <span class="rt-lcd-fault" :class="{ bad: faultText }">{{ faultText ? t(faultText) : t('无故障') }}</span>
       </div>
       <strong class="rt-lcd-state">{{ t(stateText) }}</strong>
@@ -392,7 +392,7 @@
   <section v-else class="body mx-charge">
     <div class="card mx-console-head">
       <div class="mx-status-line">
-        <span class="mx-tag live" dir="ltr">[AC06::LIVE]</span>
+        <span class="mx-tag live" dir="ltr">[AC Charger::LIVE]</span>
         <span class="fault" :class="{ on: faultText }">{{ faultText ? t(faultText) : t('无故障') }}</span>
       </div>
       <div class="mx-main-readout">

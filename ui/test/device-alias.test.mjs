@@ -89,8 +89,8 @@ test("坏的存储内容不崩；坏条目丢掉；条数有上限", () => {
 
 test("界面：扫描卡片显示别名、副标题留真实广播名；AC06、M01 设置里都有「设备名称」；不发命令", () => {
   const vue = ui("src/App.vue");
-  assert.match(vue, /<strong>\{\{ shownName\(item\)\.name \}\}<\/strong>/);
-  assert.match(vue, /<template v-if="shownName\(item\)\.aliased"><bdi dir="ltr">\{\{ item\.name \}\}<\/bdi> · <\/template>\{\{ item\.addr \}\}/);
+  assert.match(vue, /<strong dir="auto">\{\{ shownName\(item\)\.name \}\}<\/strong>/);
+  assert.match(vue, /<template v-if="shownName\(item\)\.aliased"><bdi dir="ltr">\{\{ shownName\(item\)\.real \}\}<\/bdi> · <\/template>\{\{ item\.addr \}\}/);
   assert.ok(SETTINGS_GROUPS.find((g) => g.title === "关于").items.includes("openRename"));
   assert.ok(M01_GROUPS.find((g) => g.title === "关于").items.includes("openRename"));
   const m01 = ui("src/m01/M01App.vue");
@@ -120,4 +120,18 @@ test("12 种语言：设备名称那几句都有译文（M01 页面也查得到�
       assert.notEqual(m01Translate(lang, key), key, "M01 " + lang + " " + key);
     }
   }
+});
+
+test("AC Charger 只改显示，旧名称、默认名、编号、别名与 M 系列缓存", () => {
+  const addr = "AA:BB:CC:DD:EE:01";
+  for (const name of ["EVC_A1B2C3", "evc_A1B2C3", "AC06-A1B2C3", "汽车充电桩 AC06 A1B2C3", "AC Charger A1B2C3"]) {
+    const item = Object.freeze({ name, addr, type: "ac06" });
+    assert.equal(displayName({}, item).name, "AC Charger A1B2C3");
+    assert.deepEqual(displayName({ [addr]: "车位 AC06" }, item),
+      { name: "车位 AC06", real: "AC Charger A1B2C3", aliased: true });
+  }
+  for (const name of ["", "AC06", "汽车充电桩", "AC Charger", "EV charger"])
+    assert.equal(displayName({}, { name, type: "ac06" }).name, "AC Charger");
+  for (const type of ["m01", "m02", "unknown"])
+    assert.equal(displayName({}, { name: "EVC_OLD001", type }).name, "EVC_OLD001");
 });

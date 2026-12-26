@@ -41,12 +41,15 @@ test("语言：两边是同一组 13 种；新字符串表每一行 13 项，占
 
 test("扫描页：类型标签在每种语言里都有，App.vue 用它们", () => {
   for (const label of Object.values(TYPE_LABELS)) {
-    for (const lang of others) assert.notEqual(translate(lang, label), label, lang + ": " + label);
+    for (const lang of others) {
+      if (label === TYPE_LABELS.ac06) assert.equal(translate(lang, label), "AC Charger");
+      else assert.notEqual(translate(lang, label), label, lang + ": " + label);
+    }
   }
   const vue = src("App.vue");
   assert.match(vue, /t\(TYPE_LABELS\[item\.type\]\)/);
   assert.match(vue, /v-for="item in scanRows"/);
-  for (const key of ["正在连接，识别充电桩类型", "没有识别出充电桩类型，请重试", "这是摩托车充电桩 M01，正在切换", "这是汽车充电桩 AC06，正在切换"]) {
+  for (const key of ["正在连接，识别充电桩类型", "没有识别出充电桩类型，请重试", "这是摩托车充电桩 M01，正在切换", "这是 AC Charger，正在切换"]) {
     assert.ok(vue.includes('"' + key + '"'), key);
     for (const lang of others) assert.notEqual(translate(lang, key), key, lang + ": " + key);
   }

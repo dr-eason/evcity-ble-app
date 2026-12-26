@@ -811,12 +811,10 @@
       <input ref="firmwareInput" class="file" type="file" accept="*/*" @change="onFirmwareFile">
       <label v-if="j7 === 'pilot'" class="lte-show"><input v-model="pilotDwin" type="checkbox" :disabled="otaBusy"><span>{{ t('我确认这台桩接的是迪文屏') }}</span></label>
       <p v-if="!j7" class="note warn">{{ t('固件与屏幕类型不匹配，或无法确认屏幕类型') }}</p>
-      <button v-if="otaPanel === 'dwin'" class="ghost" :disabled="otaBusy" @click="pickFirmware">DWIN · {{ t('选择固件文件') }}</button>
-      <template v-if="otaPanel === 'digital'">
-      <CloudFw :kind="deviceType" :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">
-        <button class="ghost" @click="pickFirmware">{{ t('选择固件文件') }}</button>
+      <CloudFw v-if="cloudKind" :key="cloudKind" :kind="cloudKind" :disabled="otaBusy" :t="t" @loaded="onCloudFirmware">
+        <button class="ghost" @click="pickFirmware">{{ otaPanel === 'dwin' ? 'DWIN · ' : '' }}{{ t('选择固件文件') }}</button>
       </CloudFw>
-      </template>
+      <button v-else-if="otaPanel === 'dwin'" class="ghost" :disabled="otaBusy" @click="pickFirmware">DWIN · {{ t('选择固件文件') }}</button>
       <div v-if="otaName" class="card">
         <strong>{{ otaName }}</strong>
         <p class="note">{{ t('大小') }} {{ otaSize }} {{ t('字节') }}</p>
@@ -918,6 +916,7 @@ import { parseTimeAck, phoneTzMinutes, runTimeSync, zoneRereadDue } from "./time
 import { AUTH_LOCK_SECONDS, authDecide, commandName, isOtaCommand, lockLeft, lockNote, parseAuthLine, pinOk, queueRefused, resendable } from "./auth.js";
 import { DEFAULT_OVER_V, DEFAULT_UNDER_V, SECTIONS, blankBody, cleanProfileName, ocppUrlOk, profilePorts, profileWantsReboot, readPlan, sameSection, sectionSkip, voltageLimitError, writePlan } from "./profile.js";
 import { PAR_SWITCH_TIMEOUT_MS, parSwitchStep, parSwitchText, runParSwitch } from "./par-switch.js";
+import { motorcycleCloudKind } from "../cloud-fw.js";
 import { APP_VERSION, FW_UNKNOWN, compatNotice, fwGiveUp, fwState, isDowngrade, lackNote, reportedPanel, sectionLack, supports } from "./fw-compat.js";
 import { TOGGLE_ALL, TOGGLE_GAP_MS, newToggleGuard, resetToggleGuard, toggleBlocked, toggleMark, toggleNextMs, toggleRelease, toggleTap } from "../charge-toggle-guard.js";
 import { parallelModesFor, plimCountAllowed, plimWriteAllowed, PORT_COUNT, PORTSEL_SECONDS, faultLabel, fmtDuration, fmtIsoClock, fmtKwh, fmtMoney, fmtUnix, fmtWatts, orderCollector, orderPayRows, orderReasonLabel, ordersCommand, parallelLabel, parallelPorts, parseFlt, parseOrder, parseOrderSum, parsePar, parseParSet, parsePay, parsePaySet, parsePlim, parsePort, parsePortAck, parsePorts, parsePortsX, parseSys, payCommand, payModelLabel, pickSsid, plimCommand, plimRange, plimValue, portAckText, portBusy, portStatus, portsSummary, sameSsid, selectLeft, startLabel, stopLabel } from "./ports.js";
@@ -1015,6 +1014,7 @@ const fw = ref("—");
 const fwInfo = ref(FW_UNKNOWN);
 const pilotDwin = ref(false);
 const j7 = computed(() => reportedPanel(fwInfo.value, props.deviceType));
+const cloudKind = computed(() => motorcycleCloudKind(props.deviceType, j7.value));
 const otaPanel = computed(() => j7.value === "pilot" && pilotDwin.value ? "dwin" : j7.value);
 function can(key) {
   return supports(fwInfo.value, key);

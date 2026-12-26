@@ -155,9 +155,9 @@
           </svg>
           <span>
             <strong v-if="item.named">{{ item.title }}</strong>
-            <strong v-else dir="ltr">{{ item.sn }}</strong>
+            <strong v-else dir="ltr">{{ item.label }}</strong>
             <b class="kind">{{ t('联网充电桩') }}</b>
-            <small v-if="item.named" dir="ltr">{{ item.sn }}</small>
+            <small v-if="item.named" dir="ltr">{{ item.label }}</small>
           </span>
           <em class="iot-badge" :class="'iot-' + item.kind">{{ t(item.badge) }}</em>
         </button>
@@ -187,10 +187,10 @@
             </g>
           </svg>
           <span>
-            <strong>{{ shownName(item).name }}</strong>
-            <b class="kind">{{ t(TYPE_LABELS[item.type]) }}</b>
-            <!-- AC-70：有别名时副标题写出真实广播名，免得找不到原来的 EVC_… -->
-            <small><template v-if="shownName(item).aliased"><bdi dir="ltr">{{ item.name }}</bdi> · </template>{{ item.addr }}</small>
+            <strong dir="auto">{{ shownName(item).name }}</strong>
+            <b v-if="item.type !== TYPE_AC06" class="kind">{{ t(TYPE_LABELS[item.type]) }}</b>
+            <!-- AC-70：有别名时副标题写出默认名称和编号 -->
+            <small><template v-if="shownName(item).aliased"><bdi dir="ltr">{{ shownName(item).real }}</bdi> · </template>{{ item.addr }}</small>
           </span>
           <em>{{ item.rssi }}</em>
         </button>
@@ -484,8 +484,8 @@
       <p class="label">{{ t('设备名称') }}</p>
       <input v-model="renameInput" class="field" :maxlength="ALIAS_MAX" autocomplete="off" spellcheck="false"
              :placeholder="renameReal" @keydown.enter="saveRename">
-      <p class="note">{{ t('蓝牙广播名：{name}', { name: renameReal }) }}</p>
-      <p class="note">{{ t('只在这台手机上显示，不改充电桩。最长 24 个字，留空保存就恢复成蓝牙广播名') }}</p>
+      <p class="note">{{ t('默认') }} · <bdi dir="ltr">{{ renameReal }}</bdi></p>
+      <p class="note">{{ t('只在这台手机上显示，不改充电桩') }} · {{ t('名称最长 24 个字') }}</p>
       <button class="go save" :class="saveCls('rename')" :disabled="saveOff('rename')" @click="saveRename">{{ saveLbl('rename') }}</button>
       <p v-if="saveWhy('rename')" class="save-why" :class="saveTone('rename')">{{ saveWhy('rename') }}</p>
     </section>
@@ -1106,7 +1106,8 @@ import UpdateDialog from "./UpdateDialog.vue";
 import CloudFw from "./CloudFw.vue";
 import IotPile from "./IotPile.vue";
 import { hasChosenSkin, markSkinPending, skinReturn, syncSkinFromStore, useSkin } from "./skin.js";
-import { ALIAS_MAX, aliasOf, displayName, loadAliases, setAlias } from "./device-alias.js";
+import { kindFor, loadKinds } from "./remote-fw.js";
+import { ALIAS_MAX, acDisplayName, aliasOf, displayName, loadAliases, setAlias } from "./device-alias.js";
 import {
   IOT_API_BASE, IOT_LIST_GAP_MS, IOT_NAME_MAX, IOT_POLL_TIMEOUT_MS, addPile, appVisibleNow, createPoller, iotPost, listBadge, loadPiles,
   onlineStates, pileLabel, removePile, reqOnline, savePiles, scanAdd, updatePile, watchAppVisible,
@@ -1523,8 +1524,8 @@ function shownName(item) {
 }
 /* linkItem 不是响应式的（下面的普通变量），换了连接的那一台时加一下这个数，让显示的名字跟着重算。 */
 const linkAddrTick = ref(0);
-const linkShownName = computed(() => (linkAddrTick.value >= 0 && linkItem ? shownName(linkItem).name : ""));
-const renameReal = computed(() => (linkAddrTick.value >= 0 && linkItem ? linkItem.name || linkItem.addr : ""));
+const linkShownName = computed(() => (linkAddrTick.value >= 0 && linkItem ? displayName(aliases.value, linkItem, TYPE_AC06).name : ""));
+const renameReal = computed(() => (linkAddrTick.value >= 0 && linkItem ? acDisplayName(linkItem.name) : ""));
 function openRename() {
   reloadAliases();
   renameInput.value = linkItem ? aliasOf(aliases.value, linkItem.addr) : "";
@@ -1556,7 +1557,16 @@ const iotInput = ref("");
 const iotAddWhy = ref("");
 const iotSn = ref("");
 const iotAppShown = ref(true);
-const iotRows = computed(() => iotPiles.value.map((item) => Object.assign(pileLabel(item), listBadge(iotStates.value[item.sn]))));
+const iotRows = computed(() => {
+  // 从联网桩设置返回时重读已选机型。旧列表会保存带广播前缀的 SN，接口和存储仍用原值。
+  if (page.value !== "scan") return [];
+  const kinds = loadKinds(iotStore());
+  return iotPiles.value.map((item) => {
+    const row = pileLabel(item);
+    const label = kindFor(item.sn, kinds) === TYPE_AC06 ? acDisplayName(item.sn) : item.sn;
+    return Object.assign(row, { label }, listBadge(iotStates.value[item.sn]));
+  });
+});
 function iotStore() {
   try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; }
 }
@@ -1946,7 +1956,7 @@ function startSwitch(type, item, opts) {
   if (mod.value !== "m01") quietAc06();
   page.value = "scan";
   note.value = type === TYPE_M02 ? "这是摩托车充电桩 M02，正在切换"
-    : type === TYPE_M01 ? "这是摩托车充电桩 M01，正在切换" : "这是汽车充电桩 AC06，正在切换";
+    : type === TYPE_M01 ? "这是摩托车充电桩 M01，正在切换" : "这是 AC Charger，正在切换";
   const timer = setTimeout(finishSwitch, 2500);
   switching = { type, item, opts, timer };
   settling = true;
@@ -5644,7 +5654,9 @@ function handle(msg) {
       noteAfterDrop = "";
       return;
     }
-    note.value = msg.s || "";
+    // 两端都用原始广播名拼接连接提示。M 系列已在上面转交，探测期间不猜机型。
+    note.value = !probing && linkItem && msg.s?.startsWith("正在连接 ")
+      ? "正在连接 " + linkShownName.value : msg.s || "";
     return;
   }
   if (msg.t === "page") {

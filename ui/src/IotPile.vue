@@ -8,7 +8,7 @@
          t439u：标题和在线状态包成一组（两页都有，子页上也看得出是哪台桩）；开始 / 停止和旧充电页一样并排
          （.pair：.go + .ghost）；「从列表删除」和旧页的「断开蓝牙」一样用 text alone。 -->
     <div class="iot-head">
-      <p class="iot-title" dir="ltr">{{ sn }}</p>
+      <p class="iot-title" dir="ltr">{{ fwKind === 'ac06' ? acDisplayName(sn) : sn }}</p>
       <p class="note" :class="online ? 'iot-on' : 'warn'">{{ t(onlineText) }}</p>
     </div>
     <p v-if="errorText" class="note warn">{{ t(errorText, { code: errorCode, msg: errorMsg }) }}</p>
@@ -51,7 +51,7 @@
       <template v-else>
         <p v-if="!fwKind" class="note">{{ t('先选这台充电桩是哪一种，再选固件') }}</p>
         <div class="pair iot-kind">
-          <button :class="{ go: fwKind === 'ac06' }" :disabled="fwBusy" @click="pickKind('ac06')">{{ t('汽车桩 AC06') }}</button>
+          <button :class="{ go: fwKind === 'ac06' }" :disabled="fwBusy" @click="pickKind('ac06')">AC Charger</button>
           <button :class="{ go: fwKind === 'm01' }" :disabled="fwBusy" @click="pickKind('m01')">{{ t('摩托车桩 M01') }}</button>
           <button :class="{ go: fwKind === 'm02' }" :disabled="fwBusy" @click="pickKind('m02')">{{ t('摩托车桩 M02') }}</button>
         </div>
@@ -79,6 +79,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import CloudFw from "./CloudFw.vue";
 import { cloudGet } from "./cloud-fw.js";
+import { acDisplayName } from "./device-alias.js";
 import { SENT_UPDATE, kindFor, loadKinds, localCheck, locateOnServer, reqUpdateFirmware, saveKind, verifyCloudPick } from "./remote-fw.js";
 import {
   IOT_API_BASE, IOT_PILE_GAP_MS, IOT_POLL_TIMEOUT_MS, SENT_START, SENT_STOP, actionNote, appVisibleNow, canStart, canStop,

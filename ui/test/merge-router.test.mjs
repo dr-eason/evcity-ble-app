@@ -106,7 +106,7 @@ test("扫描页：每张卡写是哪种桩；EVC_ 的老 M01 按记住的类型�
   ], { store: { "dev-type:AA:00:00:00:00:03": "m01" } });
   const text = app.text();
   assert.equal((text.match(/摩托车充电桩/g) || []).length, 2, text);
-  assert.equal((text.match(/汽车充电桩/g) || []).length, 1, text);
+  assert.equal((text.match(/AC Charger/g) || []).length, 1, text);
   assert.equal((text.match(/连接后识别/g) || []).length, 1, text);
   assert.equal(app.byClass("kind-m01").length, 2);
   assert.equal(app.byClass("kind-ac06").length, 1);
@@ -132,8 +132,8 @@ for (const m01Name of ["EVCM_A1B2C3", "EVCMA1B2C3"]) test("点 " + m01Name + " �
 test("EVC_ 的老 M01（没重刷）：先按 AC06 连，状态行是 ACK SYS，断开、换 M01 模块重连；下次扫描写 M01", async () => {
   const addr = "AA:00:00:00:00:21";
   const { app, piles } = await setup([{ name: "EVC_OLD021", addr, kind: "m01" }], { pins: { [addr]: "123456" } });
-  assert.ok(app.text().includes("汽车充电桩"));
-  app.click("EVC_OLD021");
+  assert.ok(app.text().includes("AC Charger"));
+  app.click("AC Charger OLD021");
   await run(10000);
   assert.deepEqual(profileCalls(app).slice(0, 5), [
     "setProfile ac06", "connect " + addr, "disconnect", "setProfile m01", "connect " + addr,
@@ -155,7 +155,7 @@ test("手机那一层不报 kind（老 iOS 外壳）：界面自己看第一行�
   const addr = "AA:00:00:00:00:22";
   const { app } = await setup([{ name: "EVC_OLD022", addr, kind: "m01" }],
     { pins: { [addr]: "123456" }, kindFromNative: false });
-  app.click("EVC_OLD022");
+  app.click("AC Charger OLD022");
   await run(10000);
   assert.ok(app.text().includes("10 路充电桩"));
   assert.equal(app.store.get("dev-type:" + addr), "m01");
@@ -165,7 +165,7 @@ test("手机那一层不报 kind（老 iOS 外壳）：界面自己看第一行�
 test("老 M01 没存密码：AC06 的密码页上输的密码带到 M01 模块，不用再输", async () => {
   const addr = "AA:00:00:00:00:23";
   const { app, piles } = await setup([{ name: "EVC_OLD023", addr, kind: "m01" }]);
-  app.click("EVC_OLD023");
+  app.click("AC Charger OLD023");
   await flush();
   assert.ok(app.text().includes("管理员密码") || app.text().includes("6 位"), app.text().slice(0, 300));
   /* 密码页没有输入框了：在自己画的数字键盘上按六个键，满 6 位自动核对，不用再点「连接」。 */
@@ -489,7 +489,7 @@ test("OCPP Basic 设置在三款桩上遮罩、校验、原文写入、保留和
       }
       return reply(cmd).map(line => line.startsWith("ACK SYS\t") ? line.split("\t").slice(0,11).concat(legacy ? "FFFF" : "BFFFF").join("\t") : line);
     };
-    app.click(name);
+    app.click(kind === "ac06" ? "AC Charger A1B2C3" : name);
     await run(5000);
     app.click("设置");
     await run(500);
@@ -532,4 +532,21 @@ test("OCPP Basic 设置在三款桩上遮罩、校验、原文写入、保留和
     assert.equal(writes[2], "BASICSET\t0\tunit\tC");
     app.close();
   }
+});
+
+test("AC Charger 连接提示和历史机型只在界面换名，保留连接地址及原始编号", async () => {
+  const addr = "AA:00:00:00:00:89";
+  const {app} = await setup([{name:"EVC_A1B2C3",addr,kind:"ac06"}], {pins: { [addr]: "123456" }, store:{
+    "evc.iot.piles": JSON.stringify([{sn:"EVC_OLD999",addedAt:1},{sn:"ABC456",addedAt:2}]),
+    "evc.iot.kinds": JSON.stringify({ABC456:"ac06"}),
+  }});
+  assert.ok(app.text().includes("AC Charger OLD999"));
+  assert.ok(app.text().includes("AC Charger ABC456"));
+  app.click("AC Charger A1B2C3");
+  app.vm.handle({t:"note",s:"正在连接 EVC_A1B2C3"});
+  await flush();
+  assert.ok(app.text().includes("正在连接 AC Charger A1B2C3"), app.text());
+  assert.ok(!app.text().includes("EVC_A1B2C3"));
+  assert.ok(profileCalls(app).includes("connect " + addr));
+  app.close();
 });

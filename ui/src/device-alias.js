@@ -4,7 +4,7 @@
  * 存在 localStorage 的独立键 ALIAS_KEY：{ "<蓝牙地址>": "别名", ... }。
  * 键是扫描列表和连接都在用的蓝牙地址 item.addr（Android 是 MAC，iOS 是外设 UUID），去掉首尾空白、
  * 转成大写（MAC / UUID 不分大小写）。广播名可能重复、也可能以后改，所以不用名字当键。
- * 别名：去掉首尾空白，控制字符不收，最长 ALIAS_MAX 个字符；清空就删掉这一条，回到真实广播名。 */
+ * 别名：去掉首尾空白，控制字符不收，最长 ALIAS_MAX 个字符；清空就删掉这一条，回到默认显示名。 */
 
 export const ALIAS_KEY = "evc.deviceAliases";
 export const ALIAS_MAX = 24;
@@ -82,9 +82,19 @@ export function aliasOf(map, addr) {
   return key && map && typeof map[key] === "string" ? map[key] : "";
 }
 
-/* 显示用：有别名显示别名，真实广播名放在 real（有别名时界面在副标题里写出来，免得找不到原来的 EVC_…）。 */
-export function displayName(map, item) {
-  const real = String((item && item.name) || "");
-  const alias = aliasOf(map, item && item.addr);
-  return { name: alias || real, real, aliased: !!alias };
+/* 只在渲染时使用。已记住的老 M01 也可能广播 EVC_，以路由判断为准。 */
+export function acDisplayName(raw) {
+  const name = String(raw || "").trim();
+  // 标准广播前缀之后整段都是编号。旧缓存也可能保存型号或本地化的默认名。
+  const suffix = /^EVC_/i.test(name) ? name.slice(4)
+    : name.replace(/^(?:(?:汽车充电桩|汽车桩)\s*)?(?:AC06|AC Charger|EV Charger)(?=$|[\s_:#-])|^汽车充电桩(?=$|[\s_:#-])/i, "")
+          .replace(/^[\s_:-]+/, "");
+  return suffix ? "AC Charger " + suffix : "AC Charger";
+}
+
+export function displayName(map, item, type = item?.type) {
+  const real = String(item?.name || "");
+  const alias = aliasOf(map, item?.addr);
+  const label = type === "ac06" ? acDisplayName(real) : real;
+  return { name: alias || label, real: label, aliased: !!alias };
 }

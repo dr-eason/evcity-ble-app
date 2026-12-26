@@ -583,7 +583,7 @@ async function mountWith(kind, name, addr, pile) {
   });
   app.vm.handle({ t: "devs", list: [{ name, addr, rssi: -50 }] });
   await flush();
-  app.click(name);
+  app.click(name.replace(/^EVC_/, "AC Charger "));
   await run(kind === "m01" ? 8000 : 3000);
   return app;
 }
