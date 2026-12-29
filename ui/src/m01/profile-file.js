@@ -64,10 +64,11 @@ export function exportText(list, now) {
     id: String(item.id),
     name: String(item.name),
     savedAt: item.savedAt,
+    ...(item.board ? { board: item.board } : {}),
     model: PROFILE_MODEL,
     body: item.body,
   }));
-  return JSON.stringify({ kind: EXPORT_KIND, format: PROFILE_FORMAT, exportedAt: now, profiles }, null, 2) + "\n";
+  return JSON.stringify({ kind: EXPORT_KIND, format: PROFILE_FORMAT, exportedAt: now, exportName: exportFileName(now), profiles }, null, 2) + "\n";
 }
 
 /* evcity-m01-oneclick-20261125-1430.json（按手机本地时间）。 */
@@ -114,6 +115,7 @@ export function importText(text, existing, newId, type) {
     const n = i + 1;
     if (!item || typeof item !== "object" || Array.isArray(item)) return { error: "第 {n} 份配置不能用", vars: { n } };
     if (item.model === "AC06") return { error: "这是汽车充电桩 AC06 的一键配置，不能导入到摩托车充电桩 M01" };
+    if (item.board && type && item.board !== type) return { error: "第 {n} 份配置不能用", vars: { n } };
     if (item.model !== PROFILE_MODEL) return { error: "第 {n} 份配置不是 M01 充电桩的", vars: { n } };
     const name = cleanProfileName(item.name);
     if (!name || typeof item.name !== "string") return { error: "第 {n} 份配置的名称不能用", vars: { n } };
@@ -125,6 +127,7 @@ export function importText(text, existing, newId, type) {
     const body = JSON.parse(JSON.stringify(item.body));
     const savedAt = Number.isFinite(item.savedAt) ? item.savedAt : Date.now();
     const record = { format: PROFILE_FORMAT, id: "", name, savedAt, model: PROFILE_MODEL, body };
+    if (item.board) record.board = item.board;
     if (have.some((old) => storedProfileOk(old) && sameProfile(old, record))) {
       same += 1;
       continue;

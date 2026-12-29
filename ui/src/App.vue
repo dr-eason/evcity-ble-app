@@ -1,7 +1,7 @@
 <template>
   <!-- 合并后（AC06 + M01）：扫描页、语言、隐私协议、按类型分模块都在这里。点了 M01 的桩就换成
        m01/M01App.vue（按 AC06 的样子重做的 M01 页面）；其余页面还是 AC06 原来的。 -->
-  <M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" :device-type="motorType" @exit="onM01Exit" @set-lang="storeLang" />
+  <M01App v-if="mod === 'm01'" ref="m01Ref" :lang="lang" :device-type="motorType" @check-update="checkAppUpdate" @exit="onM01Exit" @set-lang="storeLang" />
   <main v-else class="app" :class="{ 'privacy-page': page === 'privacy', 'scan-page': page === 'scan', tabbed: tabBarOn }">
     <header class="top">
       <div>

@@ -1,3 +1,4 @@
+import { factoryPacks } from "./packs-factory.js";
 import { fr, ja, de, es, pt, ru } from "./packs.js";
 import { hi, id } from "./packs-extra.js";
 import { ar } from "./packs-extra-2.js";
@@ -433,7 +434,7 @@ const packs = { en, fr, ja, de, es, pt, ru, hi, ar, bn, id, ur };
 /* 时区设置的字符串在 packs-tz.js，4G 设置的在 packs-lte.js，M01（10 路）新加的在 packs-m01.js，
  * 蓝牙鉴权（锁定提示、恢复后重新核对）的在 packs-auth.js，固件兼容（固件比 App 旧、新，
  * 需升级固件）的在 packs-compat.js，都并进各语言的表。 */
-[tzPacks, ltePacks, m01Packs, authPacks, compatPacks].forEach((extra) => {
+[factoryPacks, tzPacks, ltePacks, m01Packs, authPacks, compatPacks].forEach((extra) => {
   Object.keys(extra).forEach((lang) => { if (packs[lang]) Object.assign(packs[lang], extra[lang]); });
 });
 /* 设置页「保存」按钮上的结果和短原因（save-btn.js）：packs-savebtn.js。表里已经有的句子不覆盖。 */

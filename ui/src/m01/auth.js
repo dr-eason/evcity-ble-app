@@ -69,6 +69,7 @@ export function parseAuthLine(line) {
  *   TIMESET            带着发出时刻的手机时间，晚发就不准了；授时流程会重新跑 */
 export function resendable(text) {
   const name = commandName(text);
+  if (["SPROOF", "SBEGIN", "SLOCK", "FBEGIN", "FSET", "FRESTORE", "FPOWER", "PARSET", "TELSET"].includes(name)) return false;
   if (!name || name === "BASICSET" || name === "AUTH" || name === "HB" || name === "TIMESET") return false;
   if (name.startsWith("OTA") || name.startsWith("PQR")) return false;
   return true;

@@ -96,6 +96,7 @@ export const CAPS = [
   { key: "dwinPanel", bit: 17, since: "3.08.00" },
   { key: "digitalPanel", bit: 18, since: "3.08.00" },
   { key: "basic", bit: 19, since: "3.09.00" },
+  { key: "factory", bit: 20, since: "3.10.01" },
 ];
 
 const CAP_BY_KEY = Object.fromEntries(CAPS.map((cap) => [cap.key, cap]));

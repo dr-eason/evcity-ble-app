@@ -273,10 +273,6 @@
           <span><strong>{{ t('充电规则') }}</strong><small>{{ t('离线收费模型、充满自停') }}</small></span>
           <em>{{ payBrief }}</em>
         </button>
-        <button class="card device" @click="openPar">
-          <span><strong>{{ t('并充') }}</strong><small>{{ t('把相邻几路并成一路，功率更大') }}</small></span>
-          <em>{{ parBrief }}</em>
-        </button>
         <button class="card device" @click="openNetStop">
           <span><strong>{{ t('断网停充') }}</strong><small>{{ t('OCPP 掉线超时后停止充电') }}</small></span>
           <em>{{ netStopOn ? (t('开') + ' ' + netStopSec + ' s') : t('关') }}</em>
@@ -330,10 +326,6 @@
           <span><strong>{{ t('蓝牙WiFi版本') }}</strong><small>{{ t('蓝牙/WiFi 模组的版本号和固件版本号') }}</small></span>
           <em class="ver">{{ modverBrief }}</em>
         </button>
-        <button class="card device" @click="openTelemetry">
-          <span><strong>{{ t('遥测') }}</strong><small>{{ t('遥测串口每秒发送状态') }}</small></span>
-          <em>{{ telemetry ? t('开') : t('关') }}</em>
-        </button>
         <button class="card device" @click="openReboot">
           <span><strong>{{ t('重启') }}</strong><small>{{ t('正在充电的各路会先停止，然后复位') }}</small></span>
           <em>›</em>
@@ -357,10 +349,10 @@
           <span><strong>{{ t('隐私协议') }}</strong></span>
           <em>›</em>
         </button>
-        <div class="card device">
+        <button class="card device" @click="version.tap">
           <span><strong>{{ t('App 版本') }}</strong><small>{{ t(modelTitle) }} · {{ verLabel(M01_MODULE_VERSION) }}</small></span>
           <em class="ver"><bdi dir="ltr">{{ appVersion ? verLabel(appVersion) : '—' }}</bdi> <bdi dir="ltr">·</bdi> {{ t('热更新') }} <bdi dir="ltr">{{ h5RevText }}</bdi></em>
-        </div>
+        </button>
       </div>
       <button class="text alone" @click="disconnect">{{ t('断开蓝牙') }}</button>
     </section>
@@ -518,7 +510,52 @@
       <PrivacyPolicy :lang="lang" />
     </section>
 
+    <section v-else-if="page === 'factory'" class="body">
+      <p v-if="!trustedFactory" class="note">{{ t('请使用内置界面的受控安装包') }}</p>
+      <div v-else-if="!elevated" class="card">
+        <strong>{{ t('超级管理员') }}</strong>
+        <input v-model="superPin" type="password" class="field" maxlength="32" autocomplete="off"
+               autocapitalize="off" :placeholder="t('密码')" :disabled="factoryBusy">
+        <button class="go" @click="unlock" :disabled="factoryBusy || !superPin || !can('factory')">{{ t('确认') }}</button>
+      </div>
+      <template v-else>
+        <button class="card device" @click="openPar">{{ t('并充') }} <em>{{ parBrief }}</em></button>
+        <button class="card device" @click="openTelemetry">{{ t('遥测') }} <em>{{ telemetry ? t('开') : t('关') }}</em></button>
+        <div class="card">
+          <strong>{{ t('出厂配置') }}</strong>
+          <p class="note"><bdi>{{ factoryLabel }}</bdi></p>
+          <button :disabled="factoryBusy || !profiles.length" @click="askExport">{{ t('导出到文件') }}</button>
+          <div v-if="exportAsk">
+            <p class="note">{{ t('导出的文件里有明文的 WiFi 密码和 4G APN 密码，拿到文件的人都能看到。请只存到自己信任的地方，不要随便发给别人。') }}</p>
+            <button @click="confirmExport">{{ t('我知道了，导出') }}</button>
+            <button @click="exportAsk = false">{{ t('取消') }}</button>
+          </div>
+          <p class="note">{{ profileFileText }}</p>
+          <button :disabled="factoryBusy" @click="factoryInput.click()">{{ t('从文件导入') }}</button>
+          <input ref="factoryInput" class="file" type="file" accept="*/*" @change="readFactory">
+          <template v-if="candidate">
+            <p class="note"><bdi>{{ candidate.name }}</bdi></p>
+            <select class="field" v-model="choice">
+              <option v-for="(item, i) in candidate.list" :key="item.id" :value="i">{{ item.name }}</option>
+            </select>
+            <button class="go" :disabled="factoryBusy" @click="installFactory">{{ t('确认应用并覆盖出厂配置') }}</button>
+          </template>
+        </div>
+      </template>
+      <p class="note" role="status">{{ t(factoryNote) }}</p>
+    </section>
+
     <section v-else-if="page === 'profiles'" class="body">
+      <div v-if="can('factory')" class="card">
+        <strong>{{ t('出厂配置') }}</strong>
+        <p class="note"><bdi>{{ factoryLabel }}</bdi></p>
+        <button v-if="!restoreAsk" :disabled="!factoryName || factoryBusy" @click="restoreAsk = true">{{ t('一键还原出厂设置') }}</button>
+        <div v-else class="pair">
+          <button :disabled="factoryBusy" @click="restoreFactory">{{ t('确认还原并重启') }}</button>
+          <button @click="restoreAsk = false">{{ t('取消') }}</button>
+        </div>
+        <p class="note">{{ t(factoryNote) }}</p>
+      </div>
       <p class="note">{{ t('这份配置存在这台手机上，不绑定某一台桩。连上同型号的充电桩后，都可以下发。') }}</p>
       <button class="go" @click="beginSaveProfile">{{ t('从当前充电桩保存') }}</button>
       <div class="pair">
@@ -886,6 +923,7 @@ import CloudFw from "../CloudFw.vue";
 import { languages } from "../i18n.js";
 import { firmwareTypeError } from "../ota-guard.js";
 import { m01Translate } from "./t.js";
+import { versionTap, proof, fileHex, decodeName, safeFields } from "./factory.js";
 import { h5Rev } from "../app-version.js";
 import { h5RevLabel } from "../h5-update.js";
 import { TABS, isTabPage, rootBack, subpageBack, tabBarShown } from "./tabs.js";
@@ -914,7 +952,7 @@ import { TZ_ZONES, parseTzAck, saveZone, tzIndex, tzLabel } from "./tz.js";
 import { CLOCK_RESYNC_MS, CLOCK_RETRY_MS, chargerClock, parseTimeGet, readChargerTime } from "./charger-clock.js";
 import { parseTimeAck, phoneTzMinutes, runTimeSync, zoneRereadDue } from "./time-sync.js";
 import { AUTH_LOCK_SECONDS, authDecide, commandName, isOtaCommand, lockLeft, lockNote, parseAuthLine, pinOk, queueRefused, resendable } from "./auth.js";
-import { DEFAULT_OVER_V, DEFAULT_UNDER_V, SECTIONS, blankBody, cleanProfileName, ocppUrlOk, profilePorts, profileWantsReboot, readPlan, sameSection, sectionSkip, voltageLimitError, writePlan } from "./profile.js";
+import { DEFAULT_OVER_V, DEFAULT_UNDER_V, SECTIONS, blankBody, cleanProfileName, ocppUrlOk, profilePorts, readPlan, sameSection, sectionSkip, voltageLimitError, writePlan } from "./profile.js";
 import { PAR_SWITCH_TIMEOUT_MS, parSwitchStep, parSwitchText, runParSwitch } from "./par-switch.js";
 import { motorcycleCloudKind } from "../cloud-fw.js";
 import { APP_VERSION, FW_UNKNOWN, compatNotice, fwGiveUp, fwState, isDowngrade, lackNote, reportedPanel, sectionLack, supports } from "./fw-compat.js";
@@ -929,7 +967,7 @@ const props = defineProps({
 });
 const model = computed(() => props.deviceType.toUpperCase());
 const modelTitle = computed(() => TYPE_LABELS[props.deviceType]);
-const emit = defineEmits(["exit", "set-lang"]);
+const emit = defineEmits(["exit", "set-lang", "check-update"]);
 const lang = computed(() => props.lang);
 const currentLangName = computed(() => {
   const found = languages.find((item) => item.id === lang.value);
@@ -1191,6 +1229,7 @@ let lteClosedBy = "";
 const pageTitle = computed(() => {
   if (page.value === "link") return modelTitle.value;
   if (page.value === "authinfo") return "管理员密码";
+  if (page.value === "factory") return "超级管理员";
   if (page.value === "menu") return "充电桩配置";
   if (page.value === "port") return "第 {n} 路";
   if (page.value === "plim") return "功率上限";
@@ -1324,6 +1363,7 @@ function bridge() {
 function send(text) {
   const api = bridge();
   if (!api || gone) return;
+  if (/[\r\n\0]/.test(text)) return false;
   if (text.startsWith("PLIMSET\t") && !plimWriteAllowed(text, plimReport.value, props.deviceType)) return false;
   /* 记下每个命令名最后发出去的那一条：桩回 "ACK <命令名> AUTH" 时知道该补发哪一条。 */
   if (resendable(text)) lastSent[commandName(text)] = String(text);
@@ -1548,6 +1588,10 @@ function disconnect() {
   bridge().disconnect();
 }
 function back() {
+  if (elevated.value && ["par", "telemetry"].includes(page.value)) {
+    page.value = "factory";
+    return;
+  }
   if (page.value === "pass") {
     stopWifiJoin("");
     wifiJoinWanted = "";
@@ -1581,6 +1625,7 @@ function back() {
     profileFinished.value = false;
     page.value = "profiles";
     profiles.value = loadProfiles();
+    nextTick(refreshFactory);
   }
   else if (page.value === "profileName") {
     page.value = "profiles";
@@ -1726,16 +1771,127 @@ function openPrivacy() {
  * （fw-compat.js 的 APP_VERSION，“固件比 App 旧 / 新”拿它比，和 App 的版本号分开）。 */
 const appVersion = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "";
 /* 界面热更新的修订号（../h5-update.js）：这一页编译时写进去的 __H5_REV__，接在 App 版本后面
- * （「V3.04 · 热更新 r0」）。这一行只显示，点了不检查更新。 */
+ * （「V3.04 · 热更新 r0」）。单击查更新，五连击进入超管。 */
 const h5RevText = h5RevLabel(h5Rev(typeof __H5_REV__ === "number" ? __H5_REV__ : 0));
 const M01_MODULE_VERSION = APP_VERSION;
+const elevated = ref(false), superPin = ref(""), factoryBusy = ref(false);
+const factoryInput = ref(null), candidate = ref(null), choice = ref(0);
+const factoryName = ref(null), factoryNote = ref(""), restoreAsk = ref(false);
+const factoryLabel = computed(() => factoryName.value === null ? "…" : factoryName.value || t("未设置"));
+let session = 0, expiry;
+const trustedFactory = computed(() => {
+  try { return bridge()?.factoryTrusted?.() === true; }
+  catch { return false; }
+});
+const version = versionTap(() => emit("check-update"), () => {
+  profileFileNote.value = "";
+  exportAsk.value = false;
+  factoryNote.value = can("factory") ? "" : "需升级固件";
+  page.value = "factory";
+});
+function lockFactory() {
+  session++;
+  clearTimeout(expiry);
+  version.reset();
+  if ((elevated.value || factoryBusy.value) && linkReady.value) factoryAsk("SLOCK");
+  elevated.value = factoryBusy.value = restoreAsk.value = false;
+  candidate.value = factoryName.value = null;
+  superPin.value = factoryNote.value = "";
+}
+watch([linkReady, linkAddr, gateState, () => props.deviceType], lockFactory, { flush: "sync" });
+watch(page, (next, old) => {
+  version.reset();
+  if (["factory", "par", "telemetry", "profileRun"].includes(old) &&
+      !["factory", "par", "telemetry", "profileRun"].includes(next)) lockFactory();
+});
+onBeforeUnmount(lockFactory);
+function factoryAsk(cmd, id = session) {
+  return ask(cmd, head("ACK " + commandName(cmd) + " "), 5000,
+    { consume: true, active: () => id === session && linkReady.value });
+}
+async function unlock() {
+  if (!trustedFactory.value || factoryBusy.value || !can("factory")) return;
+  const id = session;
+  factoryBusy.value = true;
+  factoryNote.value = "";
+  const challenge = await factoryAsk("SBEGIN");
+  if (id !== session) return;
+  const response = proof(superPin.value.trim(), (challenge || "").slice(11));
+  superPin.value = "";
+  const line = response && await factoryAsk("SPROOF\t" + response, id);
+  if (id !== session) return;
+  factoryBusy.value = false;
+  if (line !== "ACK SPROOF OK") { factoryAsk("SLOCK"); factoryNote.value = "充电桩没有接受"; return; }
+  elevated.value = true;
+  expiry = setTimeout(() => { lockFactory(); goTab("menu"); }, 295000);
+  refreshFactory();
+}
+async function refreshFactory() {
+  const id = session;
+  factoryName.value = null;
+  restoreAsk.value = false;
+  factoryNote.value = "";
+  if (!can("factory")) return;
+  const line = await factoryAsk("FGET");
+  if (session !== id) return;
+  if (!line) factoryNote.value = "回复超时";
+  else factoryName.value = decodeName(line.slice(9));
+}
+async function readFactory(event) {
+  const file = event.target.files?.[0], id = session;
+  event.target.value = "";
+  candidate.value = null;
+  if (!file) return;
+  factoryNote.value = "这个文件不是一键配置文件";
+  if (file.size > IMPORT_MAX_BYTES) return;
+  try {
+    const text = await file.text();
+    if (id !== session || !elevated.value) return;
+    const raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (!Array.isArray(raw?.profiles)) return;
+    const tagged = raw.profiles.filter(p => p?.board === props.deviceType);
+    const got = importText(JSON.stringify({ ...raw, profiles: tagged }), [], newProfileId, props.deviceType);
+    if (got.error || !got.list.length ||
+        !got.list.every(p => safeFields(p.body) && parallelModesFor(props.deviceType).includes(p.body.par) &&
+          p.body.plim?.length === Math.floor(10 / p.body.par))) return;
+    const name = raw.exportName ?? file.name;
+    if (typeof name !== "string" || !fileHex(name)) return;
+    candidate.value = { name, list: got.list };
+    choice.value = 0;
+    factoryNote.value = "";
+  } catch { /* malformed input stays rejected */ }
+}
+async function installFactory() {
+  if (!elevated.value || factoryBusy.value || !candidate.value) return;
+  const id = session, file = candidate.value;
+  factoryBusy.value = true;
+  const reply = await factoryAsk("FBEGIN");
+  if (session !== id) return;
+  factoryBusy.value = false;
+  if (reply !== "ACK FBEGIN OK") { lockFactory(); factoryNote.value = "充电桩没有接受"; return; }
+  const item = file.list[choice.value];
+  try {
+    await runProfileJob("write", item.body, item.name, file.name);
+  } finally {
+    if (session === id) lockFactory();
+  }
+}
+async function restoreFactory() {
+  if (!factoryName.value || !restoreAsk.value || factoryBusy.value) return;
+  const id = session;
+  factoryBusy.value = true;
+  const reply = await factoryAsk("FRESTORE");
+  if (session !== id) return;
+  factoryBusy.value = restoreAsk.value = false;
+  factoryNote.value = reply === "ACK FRESTORE OK" ? "充电桩正在重启" : "充电桩没有接受";
+}
+
 const m01MenuGroups = computed(() => [
   {
     title: "充电设置",
     rows: [
       { id: "plim", title: "功率上限", sub: "每一路单独设置，超限 3 秒停这一路", value: plimBrief.value, run: openPlim },
       { id: "pay", title: "充电规则", sub: "离线收费模型、充满自停", value: payBrief.value, run: openPay },
-      { id: "par", title: "并充", sub: "把相邻几路并成一路，功率更大", value: parBrief.value, run: openPar },
       { id: "netstop", title: "断网停充", sub: "OCPP 掉线超时后停止充电", value: netStopOn.value ? (t("开") + " " + netStopSec.value + " s") : t("关"), run: openNetStop },
     ],
   },
@@ -1763,7 +1919,6 @@ const m01MenuGroups = computed(() => [
       { id: "profiles", title: "一键配置", sub: "保存在手机上，可下发到任意一台同型号充电桩", value: profiles.value.length ? String(profiles.value.length) : "›", run: openProfiles },
       { id: "ota", title: "固件升级", sub: "选择本机上的应用固件，校验后发给充电桩", value: fw.value, run: openOta },
       { id: "modver", title: "蓝牙WiFi版本", sub: "蓝牙/WiFi 模组的版本号和固件版本号", value: modverBrief.value, run: openModver },
-      { id: "telemetry", title: "遥测", sub: "遥测串口每秒发送状态", value: telemetry.value ? t("开") : t("关"), run: openTelemetry },
       { id: "reboot", title: "重启", sub: "正在充电的各路会先停止，然后复位", value: "›", run: openReboot },
     ],
   },
@@ -1774,7 +1929,7 @@ const m01MenuGroups = computed(() => [
       { id: "rename", title: "设备名称", sub: "只在这台手机上显示，不改充电桩", value: linkShown.value || "›", run: openRename },
       { id: "authinfo", title: "管理员密码", sub: "连接时核对 6 位管理员密码", value: gateRemembered.value ? t("已记住") : t("未记住"), run: openAuthInfo },
       { id: "privacy", title: "隐私协议", sub: "", value: "›", run: openPrivacy },
-      { id: "appver", title: "App 版本", sub: t(modelTitle.value) + " · " + verLabel(M01_MODULE_VERSION), subTranslated: true, value: (appVersion ? verLabel(appVersion) : "—") + " · " + t("热更新") + " " + h5RevText, wide: true, run: () => {} },
+      { id: "appver", title: "App 版本", sub: t(modelTitle.value) + " · " + verLabel(M01_MODULE_VERSION), subTranslated: true, value: (appVersion ? verLabel(appVersion) : "—") + " · " + t("热更新") + " " + h5RevText, wide: true, run: version.tap },
     ],
   },
 ]);
@@ -2365,6 +2520,7 @@ function newProfileId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 function openProfiles() {
+  refreshFactory();
   profiles.value = loadProfiles();
   profileAskId.value = "";
   profileDeleteId.value = "";
@@ -2489,7 +2645,10 @@ function commitProfileName() {
   runProfileJob("read", blankBody(), name);
 }
 function startApply(item) {
-  if (!storedProfileOk(item)) return;
+  if (!storedProfileOk(item) || (item.board && item.board !== props.deviceType) || !safeFields(item.body)) {
+    profileFileNote.value = "这个文件不是一键配置文件";
+    return;
+  }
   profileAskId.value = "";
   runProfileJob("write", JSON.parse(JSON.stringify(item.body)), item.name);
 }
@@ -2532,13 +2691,15 @@ async function verifySection(run, key, body) {
   }
   return sameSection(key, body, got, can) ? "" : "读回的值和写入的不一样";
 }
-async function runProfileJob(mode, body, name) {
+async function runProfileJob(mode, body, name, file = "") {
   const run = ++profileRunId;
   profileMode.value = mode;
   profileTitle.value = name;
   profileLog.value = [];
   profileDone.value = 0;
-  profileTotal.value = SECTIONS.length;
+  const sections = SECTIONS.filter(({ key }) => mode === "read" ||
+    (file ? key !== "plim" : !["par", "tel"].includes(key)));
+  profileTotal.value = sections.length;
   profilePercent.value = 0;
   profileFinished.value = false;
   profileDoneNote.value = "";
@@ -2553,20 +2714,21 @@ async function runProfileJob(mode, body, name) {
       : PORT_COUNT;
     if (run !== profileRunId || page.value !== "profileRun") return;
   }
-  for (let i = 0; i < SECTIONS.length; i++) {
+  for (let i = 0; i < sections.length; i++) {
     if (run !== profileRunId || page.value !== "profileRun") return;
-    const section = SECTIONS[i];
+    const section = sections[i];
     /* 这台桩的固件没有这一项（fw-compat.js 的 SECTION_NEEDS）、这份备份里没有这一项（旧 App
      * 存的）、或者和这台桩现在的端口数对不上：跳过，不算失败。 */
     const lack = sectionLack(fwInfo.value, section.key);
     const skip = lack ? lack.text : sectionSkip(section, mode, body, portsNow);
     if (skip) {
+      if (file) failed++;
       await pushProfileLog("{name}已跳过：{reason}", "run", {
         name: section.name, reason: skip, reasonVars: lack ? lack.vars : null,
       });
       if (run !== profileRunId || page.value !== "profileRun") return;
       profileDone.value = i + 1;
-      profilePercent.value = Math.round(profileDone.value * 100 / SECTIONS.length);
+      profilePercent.value = Math.round(profileDone.value * 100 / sections.length);
       continue;
     }
     if (mode === "write" && section.key === "plim" && !plimKnown.value) {
@@ -2578,7 +2740,7 @@ async function runProfileJob(mode, body, name) {
       : writePlan(section.key, body, can, props.deviceType, plimReport.value);
     await pushProfileLog(mode === "read" ? "正在读取{name}" : "正在设置{name}", "run", { name: section.name });
     if (run !== profileRunId || page.value !== "profileRun") return;
-    profilePercent.value = Math.round(i * 100 / SECTIONS.length);
+    profilePercent.value = Math.round(i * 100 / sections.length);
     if (!plan.list) {
       failed += 1;
       /* 固件缺某项能力（老固件不认 wss:// 地址）：说清楚要升级到哪一版。 */
@@ -2589,7 +2751,7 @@ async function runProfileJob(mode, body, name) {
         reasonVars: why ? why.vars : null,
       });
       profileDone.value = i + 1;
-      profilePercent.value = Math.round(profileDone.value * 100 / SECTIONS.length);
+      profilePercent.value = Math.round(profileDone.value * 100 / sections.length);
       continue;
     }
     let sectionOk = true;
@@ -2597,7 +2759,7 @@ async function runProfileJob(mode, body, name) {
     for (let stepIndex = 0; stepIndex < plan.list.length; stepIndex++) {
       if (run !== profileRunId || page.value !== "profileRun") return;
       const step = plan.list[stepIndex];
-      profilePercent.value = Math.round((i + stepIndex / plan.list.length) * 100 / SECTIONS.length);
+      profilePercent.value = Math.round((i + stepIndex / plan.list.length) * 100 / sections.length);
       const line = await askLine(run, step.command, step.accept);
       if (run !== profileRunId || page.value !== "profileRun") return;
       if (!line || !step.ok(line, body)) {
@@ -2624,17 +2786,16 @@ async function runProfileJob(mode, body, name) {
       });
     }
     profileDone.value = i + 1;
-    profilePercent.value = Math.round(profileDone.value * 100 / SECTIONS.length);
+    profilePercent.value = Math.round(profileDone.value * 100 / sections.length);
   }
   if (run !== profileRunId || page.value !== "profileRun") return;
-  if (mode === "write" && can("parallel")) {
-    /* 并充模式改了：要重启才生效。全部写完、核对完了，现在让桩重启。 */
-    const parLine = await askLine(run, "PARGET", (line) => /^ACK PAR\t/.test(line));
-    if (run !== profileRunId || page.value !== "profileRun") return;
-    if (profileWantsReboot(parLine)) {
-      await pushProfileLog("并充模式已改，充电桩正在重启，请稍后重新连接", "run");
-      await askLine(run, "REBOOT", (line) => line.indexOf("ACK REBOOT") === 0, 1);
-    }
+  if (file) {
+    if (!failed && await askLine(run, "FPOWER\t" + body.plim.join("\t"), head("ACK FPOWER "), 1) !== "ACK FPOWER OK") failed++;
+    if (!failed && await askLine(run, "FSET\t" + fileHex(file), head("ACK FSET "), 1) !== "ACK FSET OK") failed++;
+    if (run !== profileRunId) return;
+    profileFinished.value = true;
+    profileDoneNote.value = failed ? "充电桩没有接受" : "充电桩正在重启";
+    return;
   }
   profileFinished.value = true;
   if (mode === "read") {
@@ -2643,7 +2804,7 @@ async function runProfileJob(mode, body, name) {
       return;
     }
     const list = loadProfiles();
-    list.unshift(makeProfile(name, body, Date.now(), newProfileId()));
+    list.unshift({ ...makeProfile(name, body, Date.now(), newProfileId()), board: props.deviceType });
     storeProfiles(list);
     profileDoneNote.value = "已保存到一键配置";
     return;

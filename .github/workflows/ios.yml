@@ -10,6 +10,14 @@ name: iOS
 on:
   workflow_dispatch:
     inputs:
+      controlled:
+        description: "受控包仅导出 Ad Hoc，拒绝加载热更新缓存"
+        type: boolean
+        default: false
+      recipient:
+        description: "受控包接收端的一次性公开证书（DER Base64）"
+        type: string
+        default: ""
       intel_runner:
         description: "ARM 构建机容量不足时改用 GitHub 托管 macOS 15 Intel，仍为 iPhone 编译真机包"
         type: boolean
@@ -164,6 +172,7 @@ jobs:
           ls -l build/EVCITYAC-simulator.zip
 
       - name: Upload simulator app
+        if: ${{ !inputs.controlled }}
         uses: actions/upload-artifact@v4
         with:
           name: EVCITYAC-simulator
@@ -201,17 +210,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - flavor: test
-            export_method: development
-            cert_secret: BUILD_CERTIFICATE_DEV_BASE64
-            pass_secret: P12_DEV_PASSWORD
-            profile_secret: BUILD_PROVISION_PROFILE_DEV_BASE64
-          - flavor: release
-            export_method: ad-hoc
-            cert_secret: BUILD_CERTIFICATE_BASE64
-            pass_secret: P12_PASSWORD
-            profile_secret: BUILD_PROVISION_PROFILE_BASE64
+        include: >-
+          ${{ fromJSON(inputs.controlled &&
+          '[{"flavor": "release", "export_method": "ad-hoc", "cert_secret": "BUILD_CERTIFICATE_BASE64", "pass_secret": "P12_PASSWORD", "profile_secret": "BUILD_PROVISION_PROFILE_BASE64"}]' ||
+          '[{"flavor": "release", "export_method": "ad-hoc", "cert_secret": "BUILD_CERTIFICATE_BASE64", "pass_secret": "P12_PASSWORD", "profile_secret": "BUILD_PROVISION_PROFILE_BASE64"}, {"flavor": "test", "export_method": "development", "cert_secret": "BUILD_CERTIFICATE_DEV_BASE64", "pass_secret": "P12_DEV_PASSWORD", "profile_secret": "BUILD_PROVISION_PROFILE_DEV_BASE64"}]') }}
     env:
       EXPORT_METHOD: ${{ matrix.export_method }}
       IPA_FLAVOR: ${{ matrix.flavor }}
@@ -317,6 +319,7 @@ jobs:
             EVC_CODE_SIGN_STYLE=Manual \
             EVC_SIGN_IDENTITY="$identity" \
             EVC_PROFILE="$PROFILE_NAME" \
+            EVC_H5_HOT_UPDATE=${{ inputs.controlled && 'NO' || 'YES' }} \
             EVC_MOCK_BLE=0 \
             2>&1 | tee build/xcodebuild-archive.log
 
@@ -355,6 +358,9 @@ jobs:
             unzip -q "$ipa" 'Payload/*.app/Info.plist' -d "$dir"
             for plist in "$dir"/Payload/*.app/Info.plist; do
               test -f "$plist"
+              if [ "${{ inputs.controlled }}" = true ]; then
+                test "$(plutil -extract EVCH5HotUpdate raw "$plist")" = NO
+              fi
               family="$(plutil -extract UIDeviceFamily json -o - "$plist" | tr -d '[:space:]')"
               echo "$IPA_FLAVOR $(basename "$ipa"): UIDeviceFamily = $family"
               if [ "$family" != "[1]" ]; then
@@ -373,11 +379,24 @@ jobs:
           test "$count" -ge 1
           rm -rf "$check"
 
+      - name: Encrypt controlled Ad Hoc for local verification
+        if: inputs.controlled
+        working-directory: ios
+        env:
+          RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          set -eu
+          test "$EXPORT_METHOD" = ad-hoc
+          test -n "$RECIPIENT"
+          printf '%s' "$RECIPIENT" | openssl base64 -A -d | openssl x509 -inform DER > "$RUNNER_TEMP/recipient.pem"
+          shasum -a 256 build/ipa/*.ipa
+          openssl smime -encrypt -binary -aes256 -outform DER -in build/ipa/*.ipa -out build/controlled.p7m "$RUNNER_TEMP/recipient.pem"
+
       - name: Upload ipa
         uses: actions/upload-artifact@v4
         with:
           name: EVCITYAC-${{ matrix.flavor }}-${{ matrix.export_method }}-ipa
-          path: ios/build/ipa/*.ipa
+          path: ${{ inputs.controlled && 'ios/build/controlled.p7m' || 'ios/build/ipa/*.ipa' }}
           if-no-files-found: error
 
       - name: Remove keychain and profile

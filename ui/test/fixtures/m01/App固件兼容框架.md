@@ -185,3 +185,7 @@ ACK SYS⇥1.3.4⇥10⇥230.4⇥31⇥1⇥-62⇥UP⇥ON⇥2027-01-15T08:00:00Z⇥b
 | 提示的 12 种语言 | `APP/ui/src/m01/packs-compat.js` |
 | 接法（`fwInfo`、`can()`、`identifyFirmware()`） | `APP/ui/src/m01/M01App.vue` |
 | 固件的能力位 | `M01/app/inc/ble_caps.h`，`M01/app/src/wb2.c` 的 `fill_sys()` |
+
+## 3.10.01 补充
+
+位 20 对应 BLE_CAP_FACTORY 和 factory。App 3.10.r1 通过能力位识别超管认证与机内出厂快照。没有该位的 3.10.00 继续使用普通一键配置，隐藏工厂恢复，五连击提示升级。旧主板没有超管门禁，不能依靠换 App 阻止旧客户端直接写入。

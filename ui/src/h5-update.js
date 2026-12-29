@@ -132,6 +132,7 @@ export function parseShaLine(text, file) {
 
 /* 这个原生壳有没有热更新（h5Check 和 h5Download 都要有）。 */
 export function h5Platform(api) {
+  if (api?.factoryTrusted?.() === true) return false;
   return !!api && typeof api.h5Check === "function" && typeof api.h5Download === "function";
 }
 

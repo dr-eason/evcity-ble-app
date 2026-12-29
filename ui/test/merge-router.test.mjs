@@ -375,15 +375,50 @@ test("原生先报 m01 且 PORTS 先到，随后 SYS 可以双向校准机型，
   app.close();
 });
 
+test("可热更新的普通壳五连击不出现超管输入框", async () => {
+  const addr = "AA:00:00:00:00:85";
+  const name = "EVCM_A1B2C3";
+  const { app, piles } = await setup([{ name, addr, kind: "m01" }], { pins: { [addr]: "123456" } });
+  const reply = piles[addr].reply;
+  piles[addr].reply = cmd => reply(cmd).map(line => line.startsWith("ACK SYS\t") ? line.split("\t").slice(0,11).concat("1BFFFF").join("\t") : line);
+  app.click(name);
+  await run(5000);
+  app.click("设置");
+  await run(500);
+  for (let i = 0; i < 5; i++) app.click("App 版本");
+  await run(100);
+  assert.ok(app.text().includes("请使用内置界面的受控安装包"));
+  assert.ok(!app.inputs().some(el => el.props.type === "password"));
+  app.close();
+});
+
 test("M02 并充页面只有 10 路和 5 路，M01 保留四个选项", async () => {
   for (const kind of ["m01", "m02"]) {
     const addr = "AA:00:00:00:00:85";
     const name = kind === "m02" ? "EVCM02_A1B2C3" : "EVCM_A1B2C3";
-    const { app } = await setup([{ name, addr, kind }], { pins: { [addr]: "123456" } });
+    const { app, piles } = await setup([{ name, addr, kind }], { pins: { [addr]: "123456" } });
+    const reply = piles[addr].reply;
+    piles[addr].reply = cmd => {
+      if (cmd === "SBEGIN") return ["ACK SBEGIN " + "01".repeat(16)];
+      if (cmd.startsWith("SPROOF\t")) return ["ACK SPROOF OK"];
+      if (cmd === "FGET") return ["ACK FGET 612e6a736f6e"];
+      return reply(cmd).map(line => line.startsWith("ACK SYS\t") ? line.split("\t").slice(0,11).concat("1BFFFF").join("\t") : line);
+    };
     app.click(name);
     await run(5000);
     app.click("设置");
     await run(500);
+    assert.ok(!app.text().includes("并充"));
+    app.evc.factoryTrusted = () => true;
+    for (let i = 0; i < 5; i++) app.click("App 版本");
+    await run(100);
+    const field = app.inputs().find(el => el.props.type === "password");
+    field.value = "01".repeat(16);
+    for (const fn of field.listeners.input || []) fn({ target: field });
+    await run(100);
+    app.click("确认");
+    await run(2000);
+    assert.ok(app.text().includes("a.json"), app.text());
     app.click("并充");
     await run(500);
     const text = app.text();

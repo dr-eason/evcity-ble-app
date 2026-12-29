@@ -92,7 +92,7 @@ test("能力表：key、位号不重复，位号从 0 连着排，since 是能�
     assert.equal(cap.bit, index, cap.key + " 的位号要按顺序");
     assert.ok(parseVersion(cap.since), cap.key);
     assert.ok(compareVersion(cap.since, MIN_FW) >= 0, cap.key);
-    assert.ok(compareVersion(cap.since, APP_VERSION) <= 0, cap.key + " 比 App 还新");
+    assert.ok(compareAppPart(cap.since, APP_VERSION) <= 0, cap.key + " 比 App 还新");
     if (cap.until) assert.ok(compareVersion(cap.until, cap.since) > 0, cap.key);
   });
   assert.ok(CAPS.length <= 64);

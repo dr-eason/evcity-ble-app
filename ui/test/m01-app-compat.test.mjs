@@ -70,9 +70,9 @@ test("1.0.0 的桩：进得了首页，按推送画格子；不发 SNAPGET；首
   assert.equal(sentHead(app, "SNAPGET").length, 0);
   assert.ok(sentHead(app, "AUTH").length >= 1);
   assert.deepEqual(unknown(), []);
-  /* 菜单：充电规则、并充写需升级固件，不发 PAYGET、PARGET。 */
+  /* 菜单：仅充电规则写需升级固件，不发 PAYGET、PARGET。 */
   await openMenu(app);
-  assert.equal((app.text().match(/需升级固件/g) || []).length, 2);
+  assert.equal((app.text().match(/需升级固件/g) || []).length, 1);
   assert.equal(sentHead(app, "PAYGET").length + sentHead(app, "PARGET").length, 0);
   assert.deepEqual(unknown(), []);
   /* 点进充电规则：说明要升级到 1.1.0，不发命令。 */
