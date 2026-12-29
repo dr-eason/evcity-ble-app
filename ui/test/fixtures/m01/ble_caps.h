@@ -36,6 +36,7 @@
 #define BLE_CAP_DWIN_PANEL      17u  /* 3.08.00 J7 迪文屏固件 */
 #define BLE_CAP_DIGITAL_PANEL   18u  /* 3.08.00 J7 数字触摸板固件 */
 
+#define BLE_CAP_FACTORY         20u  /* 3.11.00 */
 #define BLE_CAP_BASIC           19u  /* 3.09.00 BASICGET / BASICSET */
 
 /* 所有机型共有的能力。J7 只报告编入的驱动，二维码配置只在 M02 迪文屏版报告。 */
@@ -46,7 +47,7 @@
                    (1uL << BLE_CAP_PAY_HOLD) | (1uL << BLE_CAP_SNAPSHOT) |                           \
                    (1uL << BLE_CAP_WSCAN_ANYTIME) | (1uL << BLE_CAP_AP_HEX) |                       \
                    (1uL << BLE_CAP_WIFI_IP) | (1uL << BLE_CAP_OCPP_MODE) |                        \
-                   (1uL << BLE_CAP_DIP_LIVE) | (1uL << BLE_CAP_BASIC))
+                   (1uL << BLE_CAP_DIP_LIVE) | (1uL << BLE_CAP_BASIC) | (1uL << BLE_CAP_FACTORY))
 #define BLE_CAPS_DIGITAL  (BLE_CAPS | (1uL << BLE_CAP_DIGITAL_PANEL))
 #define BLE_CAPS_DWIN     (BLE_CAPS | (1uL << BLE_CAP_DWIN_PANEL))
 #define BLE_CAPS_M02_DWIN (BLE_CAPS_DWIN | (1uL << BLE_CAP_PORT_QR))

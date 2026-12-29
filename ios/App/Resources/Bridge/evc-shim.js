@@ -52,6 +52,7 @@
   }
 
   window.EVC = {
+    factoryTrusted: function () { return init.factoryTrusted === true && !init.h5; },
     scan: function () { ble("scan"); },
     stopScan: function () { ble("stopScan"); },
     connect: function (address) { ble("connect", [address == null ? "" : String(address)]); },

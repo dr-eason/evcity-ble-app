@@ -337,6 +337,7 @@ const H5_BRIDGE = ["h5Info", "h5Check", "h5Download", "h5Cancel", "h5Apply", "h5
 test("Android：桥的六个方法、加载哪一份、页面跳转只放行 android_asset 和 h5/current、文件访问不放宽", { skip: !JAVA && "没有 Android 源码" }, () => {
   const main = read(MAIN);
   const upd = read(JAVA);
+  assert.match(main, /if \(factoryOnly\) \{[^}]*setBlockNetworkLoads\(true\);[^}]*web\.loadUrl\(H5Updater\.BUILTIN_URL\);\s*return;\s*\}\s*h5Updater = new/);
   for (const sig of ["public String h5Info()", "public void h5Check()", "public void h5Download(String file)",
     "public void h5Cancel()", "public void h5Apply()", "public void h5Ready()"]) {
     assert.ok(main.includes("@JavascriptInterface\n        " + sig + " {"), sig);

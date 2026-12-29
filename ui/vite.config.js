@@ -106,6 +106,7 @@ function appVersion() {
 export default defineConfig({
   base: "./",
   define: {
+    __FACTORY_CHECK__: JSON.stringify(process.env.EVC_FACTORY_CHECK || ""),
     __APP_VERSION__: JSON.stringify(appVersion()),
     __H5_REV__: JSON.stringify(h5Rev()),
     __H5_BASE__: JSON.stringify(appVersion()),

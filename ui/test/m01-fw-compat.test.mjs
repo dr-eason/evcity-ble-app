@@ -92,7 +92,7 @@ test("能力表：key、位号不重复，位号从 0 连着排，since 是能�
     assert.equal(cap.bit, index, cap.key + " 的位号要按顺序");
     assert.ok(parseVersion(cap.since), cap.key);
     assert.ok(compareVersion(cap.since, MIN_FW) >= 0, cap.key);
-    assert.ok(compareVersion(cap.since, APP_VERSION) <= 0, cap.key + " 比 App 还新");
+    assert.ok(compareAppPart(cap.since, APP_VERSION) <= 0, cap.key + " 比 App 还新");
     if (cap.until) assert.ok(compareVersion(cap.until, cap.since) > 0, cap.key);
   });
   assert.ok(CAPS.length <= 64);
@@ -173,14 +173,14 @@ test("老固件（没有能力位）：每一项按版本号判断，和那一�
 
 test("新固件（带能力位）：只看能力位；以后的版本去掉了某项、多了 App 不认识的位，都照位走", () => {
   const now = stateOf("1.3.4", ALL_BITS);
-  for (const cap of CAPS) assert.equal(supports(now, cap.key), true, cap.key);
+  for (const cap of CAPS) assert.equal(supports(now, cap.key), cap.key !== "factory", cap.key);
   /* 将来的 1.5.0 去掉了翻页（bit 4），多了 bit 13、bit 40：App 只认自己知道的位。 */
   const removed = (parseInt(ALL_BITS, 16) & ~(1 << 4)) | (1 << 13);
   const future = stateOf("1.5.0", removed.toString(16).toUpperCase());
   assert.equal(supports(future, "orderPaging"), false);
   assert.equal(supports(future, "snapshot"), true);
   const wide = stateOf("2.0.0", "10000000" + ALL_BITS.padStart(8, "0"));
-  for (const cap of CAPS) assert.equal(supports(wide, cap.key), true, cap.key);
+  for (const cap of CAPS) assert.equal(supports(wide, cap.key), cap.key !== "factory", cap.key);
   /* 能力位说没有，版本号再新也是没有。 */
   assert.equal(supports(stateOf("9.9.9", "0"), "payRules"), false);
   /* 能力位写坏了（不是十六进制）：当没有能力位，按版本号。 */
@@ -219,8 +219,8 @@ test("版本号从 1.3.x 跳到 3.x：能力照旧；前两段比 App 旧的一�
   for (const cap of NEW_CAPS) {
     assert.match(cap.since, /^3\.\d{2}\.\d{2}$/, cap.key + " 的 since 写三段补零的版本号");
     assert.equal(supports(stateOf("3.01.00"), cap.key), compareVersion("3.01.00", cap.since) >= 0, cap.key);
-    assert.equal(supports(stateOf(cap.since), cap.key), true, cap.key);
-    assert.equal(supports(stateOf("3.01.00", ALL_BITS), cap.key), true, cap.key);
+    assert.equal(supports(stateOf(cap.since), cap.key), cap.key !== "factory", cap.key);
+    assert.equal(supports(stateOf("3.01.00", ALL_BITS), cap.key), cap.key !== "factory", cap.key);
     assert.equal(supports(stateOf(cap.since, "0"), cap.key), false, cap.key);
   }
   /* 同版：没有提示。 */
@@ -233,7 +233,7 @@ test("版本号从 1.3.x 跳到 3.x：能力照旧；前两段比 App 旧的一�
   /* 现场的老固件：1.3.4～1.3.6 能力位齐全，功能全有，照样是 older、照样提示。 */
   for (const fw of ["1.3.4", "1.3.5", "1.3.6"]) {
     const state = stateOf(fw, ALL_BITS);
-    for (const cap of CAPS) assert.equal(supports(state, cap.key), true, fw + " " + cap.key);
+    for (const cap of CAPS) assert.equal(supports(state, cap.key), cap.key !== "factory", fw + " " + cap.key);
     for (const app of ["3.01", "3.01.00", "3.1.0"]) {
       assert.equal(fwRelation(state, app), "older", fw);
       assert.deepEqual(compatNotice(state, app), olderNotice(fw, app), fw);

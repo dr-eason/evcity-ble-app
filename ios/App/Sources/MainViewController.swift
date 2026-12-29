@@ -149,6 +149,9 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
                                   appVersion: info?["CFBundleShortVersionString"] as? String ?? "",
                                   appBuild: info?["CFBundleVersion"] as? String ?? "").script
         var source = initScript
+        if !AppMode.h5HotUpdate && !mock {
+            source += "\nwindow.__evcInit.factoryTrusted = true;\n"
+        }
         // 界面热更新开着：把屏幕上这一页是第几版、从哪里来的写进 __evcInit.h5（EVC.h5Info() 同步返回它）。
         // 关着就不写，evc-shim.js 不挂 h5* 那几个方法。
         if let h5 = h5 {
@@ -281,6 +284,11 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKScript
             // 只放行包里的界面文件，和界面热更新的那一个文件：解析掉符号链接之后路径正好是
             // <Application Support>/h5/current/index.html（H5Updater.isCurrentIndex）。别的沙盒文件一律不放。
             let path = url.resolvingSymlinksInPath().path
+            if !AppMode.h5HotUpdate && !mock {
+                let builtin = resource("index", "html", in: "Web")?.resolvingSymlinksInPath().path
+                decisionHandler(path == builtin ? .allow : .cancel)
+                return
+            }
             let inside = path.hasPrefix(Bundle.main.bundleURL.resolvingSymlinksInPath().path)
                 || path.hasSuffix("/Web/index.html")
                 || (h5?.isCurrentIndex(url) ?? false)

@@ -555,7 +555,8 @@ test("App.vue：4G 入口在 WiFi 配网下面；4G 页、互斥提示、首页�
   assert.ok(!/固件不支持|2\.6\.16/.test(vue), "还有旧固件的提示");
   assert.match(ltePage[0], /<select v-model="lteApn\.proto"/);
   /* 还没读到开关、正在保存时：开关、下拉、三个输入框、保存都不可用。 */
-  assert.equal((ltePage[0].match(/:disabled="!lteReady \|\| lteBusy(?: \|\| saveOff\('apn'\))?"/g) || []).length, 6);
+  assert.equal((ltePage[0].match(/:disabled="!lteReady \|\| lteBusy(?: \|\| saveOff\('apn'\))?"/g) || []).length, 5);
+  assert.ok(ltePage[0].includes("!lteReady || lteBusy || (!lteOn && telemetry && !elevated)"));
   /* APN 的保存结果写在保存按钮上，不再有单独的提示行。 */
   assert.match(ltePage[0], /:disabled="!lteReady \|\| lteBusy \|\| saveOff\('apn'\)" @click="saveApn">\{\{ saveLbl\('apn'\) \}\}/);
   assert.ok(!/lteApnNote/.test(vue), "lteApnNote 还在");

@@ -75,6 +75,8 @@ test("Bridge.ets：EVC_METHODS 正好 27 个、不重复；EvcBridge 正好实�
 
 test("和 Android 的 @JavascriptInterface 一一对应：同名、同参数个数和类型、同返回类型", { skip: skipJava }, () => {
   const java = javaBridge();
+  assert.deepEqual(java.factoryTrusted, { params: [], ret: "boolean" });
+  delete java.factoryTrusted; // 仅 Android 和 iOS 的受控包支持
   const mine = harmonyClass();
   assert.deepEqual(Object.keys(mine).sort(), Object.keys(java).sort());
   for (const [name, sig] of Object.entries(java)) {
@@ -83,7 +85,7 @@ test("和 Android 的 @JavascriptInterface 一一对应：同名、同参数个�
 });
 
 test("和 iOS 的 evc-shim.js 方法集合一致（iOS 的 pickFile 是原生消息，不是 window.EVC 的方法）", { skip: skip || (hasRepoPath(SHIM) ? false : "没有 iOS 壳") }, () => {
-  assert.deepEqual([...shimMethods()].sort(), [...harmonyList()].sort());
+  assert.deepEqual([...shimMethods()].sort(), [...harmonyList(), "factoryTrusted"].sort());
   assert.ok(!shimMethods().has("pickFile"));
 });
 
